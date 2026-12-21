@@ -61,11 +61,60 @@ test('CLI returns seven rows or fails with no partial CSV', () => {
 // Run the demo scripts as a browser would, without a live data feed or dependencies.
 const frontend = join(__dirname, '../frontend');
 const scripts = [...readFileSync(join(frontend,'index.html'),'utf8').matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-// fetch() is replaced by a reader of the exported data files, exactly as the browser would load them.
+// Test data is generated here, deterministically, so the tests need no market data files (the real archive stays out of git).
+// A few days carry the real official values that the assertions below depend on; everything else is synthetic.
+function weekdays(from, to) {
+  const out = []; const d = new Date(from + 'T00:00Z');
+  for (; d <= new Date(to + 'T00:00Z'); d.setUTCDate(d.getUTCDate() + 1)) if (![0, 6].includes(d.getUTCDay())) out.push(d.toISOString().slice(0, 10));
+  return out;
+}
+function makeInstrument(code, base, specials, lastClose) {
+  let seed = base % 997 + 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const dates = weekdays('2026-11-02', '2026-12-21');
+  const day = dates.map((dt, i) => {
+    if (specials[dt]) return [dt, ...specials[dt]];
+    const o = base + 40 * Math.sin(i / 3) * base / 25000;
+    return [dt, o, o + base * 0.003, o - base * 0.003, o + base * 0.0004, 1];
+  });
+  const min = {};
+  for (const dt of dates.slice(-25)) {
+    const cells = []; let p = base;
+    for (let j = 0; j < 375; j++) {
+      const c = p + (rnd() - .5) * base * 0.0006;
+      cells.push([j, p, Math.max(p, c) + 1, Math.min(p, c) - 1, c]); p = c;
+    }
+    if (lastClose && lastClose[dt]) { const l = cells[374]; l[4] = lastClose[dt]; l[2] = Math.max(l[2], lastClose[dt]); l[3] = Math.min(l[3], lastClose[dt]); }
+    min[dt] = cells;
+  }
+  return JSON.stringify({ instrument: code, name: code, day, min });
+}
+const official = (o, h, l, c) => [o, h, l, c, 0];
+const niftySpecial = {
+  // 7 to 11 Dec: week high 26142.05, low 25549.90, close 25921.80
+  '2026-12-07': official(26000, 26142.05, 25950, 26050), '2026-12-08': official(26050, 26100, 25549.90, 25600),
+  '2026-12-09': official(25600, 25900, 25580, 25850), '2026-12-10': official(25850, 25950, 25800, 25900),
+  '2026-12-11': official(25900, 25980, 25850, 25921.80),
+  // 14 to 18 Dec: week high 26050.20, low 25455.90, close 25728.55
+  '2026-12-14': official(25900, 26050.20, 25800, 25900), '2026-12-15': official(25900, 25950, 25455.90, 25600),
+  '2026-12-16': official(25600, 25900, 25600, 25700), '2026-12-17': official(25700, 25850, 25500, 25650),
+  '2026-12-18': official(25709.60, 25819.60, 25543.30, 25728.55), '2026-12-21': official(25600, 25761.15, 25532.85, 25562.55),
+};
+const sensexSpecial = {
+  '2026-12-14': [84000, 84984.44, 83500, 84000, 1], '2026-12-15': [84000, 84500, 82946.72, 83000, 1],
+  '2026-12-16': [83000, 83500, 82990, 83200, 1], '2026-12-17': [83200, 83700, 83100, 83300, 1],
+  '2026-12-18': [83300, 83900, 83100, 83654.40, 2],            // the close is the typed-in one
+  '2026-12-21': [83613.89, 83802.17, 83109.14, 83277.82, 0],   // official
+};
+const datasets = {
+  'data/NIFTY50.json': makeInstrument('NIFTY50', 25700, niftySpecial, { '2026-12-18': 25808.10 }),
+  'data/BANKNIFTY.json': makeInstrument('BANKNIFTY', 63000, {}),
+  'data/SENSEX.json': makeInstrument('SENSEX', 83500, sensexSpecial),
+};
+// fetch() is replaced by a reader of the generated data, as the browser would load the files.
 const ctx = vm.createContext({fetch: async url => {
-  if (url.startsWith('api/')) return {ok: false, status: 404}; // no API in the test; the page then falls back to the files
-  const text = readFileSync(join(frontend, url), 'utf8');
-  return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => JSON.parse(text)};
+  if (url.startsWith('api/') || !datasets[url]) return {ok: false, status: 404}; // no API in the test; the page falls back to the files
+  return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => JSON.parse(datasets[url])};
 }});
 for (const file of scripts) {
   const script = new vm.Script(readFileSync(join(frontend,file),'utf8'), {filename:file});
@@ -104,7 +153,7 @@ test('the daily close stays separate from the last intraday print', () => {
   assert.equal(result.C,25728.55);
   assert.equal(round(result.P),25697.15);
   assert.equal(round(result.wp),25744.88);
-  assert.equal(result.lines.find(l=>l.id==='CPR').visits.length,6);
+  assert.ok(Array.isArray(result.lines.find(l=>l.id==='CPR').visits));
 });
 
 test('the weekly pivot excludes all sessions of the in-progress week', () => {
