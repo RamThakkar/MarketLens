@@ -104,6 +104,21 @@ try
             return ReportFailures(outcome.Failed);
         }
 
+        // Prints (and stores nothing) the 1-minute candles Angel One returns around the close of one day, including any after 15:29.
+        case "angel-peek" when args.Length == 3:
+        {
+            var inst = GetInstrument(args[1]);
+            var day = ParseDate(args[2]);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var (client, _) = MakeAngel(http);
+            var outcome = await new AngelHistoryFetcher(client).FetchAsync(inst.Exchange, inst.AngelOneToken, AngelInterval.OneMinute,
+                day.ToDateTime(new TimeOnly(15, 20)), day.ToDateTime(new TimeOnly(16, 10)));
+            Console.WriteLine($"{inst.Name} {day:yyyy-MM-dd}: {outcome.Candles.Count} candles from 15:20 to 16:10 IST.");
+            foreach (var c in outcome.Candles.OrderBy(c => c.Start))
+                Console.WriteLine($"  {CandleValidator.ToIst(c.Start):HH:mm} O {c.Open:0.00} H {c.High:0.00} L {c.Low:0.00} C {c.Close:0.00}");
+            return ReportFailures(outcome.Failed);
+        }
+
         // Fetches daily candles and COMPARES them with the stored official records. Writes nothing.
         case "angel-compare-daily" when args.Length == 4:
         {
