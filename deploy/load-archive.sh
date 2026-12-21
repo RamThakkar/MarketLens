@@ -21,8 +21,9 @@ for I in NIFTY50 BANKNIFTY SENSEX; do
   echo "== minute archive $I"; $C sync-technovus "$I" 2017-04 "$NOW_MONTH"
 done
 
-echo "== NSE official daily closes"
-$C fetch-nse 2017-04-03 "$TODAY"
+echo "== NSE official daily closes (recent first, so the levels you use every day are official within minutes)"
+$C fetch-nse 2025-12-01 "$TODAY"
+$C fetch-nse 2017-04-03 2025-11-30
 # Budget and Muhurat sessions on weekends: a range skips weekends, so these single dates are fetched explicitly.
 for D in 2020-02-01 2024-01-20 2024-03-02 2024-05-18 2025-02-01 2026-02-01 2026-11-08; do $C fetch-nse "$D"; done
 

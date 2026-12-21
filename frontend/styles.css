@@ -32,3 +32,13 @@ dialog{padding:0;border:0;max-width:min(92vw,544px);width:544px;max-height:92vh;
 @media(max-width:900px){.lvgrid{grid-template-columns:1fr}}
 
 .datepick{font:inherit;color:inherit;border:1px solid var(--rule);background:white;border-radius:10px;padding:9px 12px;margin-right:10px}
+
+.notice.warn{background:#fff4d6;border:1px solid #f0cf7a;color:#5b4300}
+
+.loader{position:fixed;top:0;left:0;right:0;height:4px;z-index:50;overflow:hidden;background:#64e6cf33}
+.loader::before{content:"";position:absolute;inset:0;width:40%;background:linear-gradient(90deg,#64e6cf,#2f70ce);border-radius:2px;animation:ld 1.1s ease-in-out infinite}
+@keyframes ld{0%{left:-40%}100%{left:100%}}
+body.loading main{opacity:.55;transition:opacity .15s}
+.goBtn{font:inherit;font-weight:600;color:white;background:#048774;border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
+.goBtn:disabled{opacity:.6;cursor:progress}
+.date input[type=date]{font:inherit;color:inherit;border:0;background:transparent;outline:0}

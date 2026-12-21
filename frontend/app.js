@@ -37,26 +37,37 @@ function levelsPage(){
  const cols=[0,1,2].map(i=>{const a=all[i];return `<section class="panel pad lv"><div class="btw"><h2>${markets[i]}</h2><span class="badge">${a.provisional?'Provisional':'Official'}</span></div>
  <p class="sm">Previous session ${dateStr(a.date,1)} · close ${fmt(a.C)}</p>
  <table class="lvt"><thead><tr><th>Level</th><th>Price</th></tr></thead><tbody>${a.lines.map(l=>'<tr><td><i class="lmark" style="--t:'+l.color+'"></i>'+l.name+'</td><td class="num">'+fmt(l.value)+'</td></tr>').join('')}</tbody></table></section>`}).join('');
- return `<div class="btw heading"><h1>Levels only</h1><div class="actions">${range?'<input type="date" id="pick" class="datepick" aria-label="Any past date" min="'+range.first+'" max="'+dates[0]+'" value="'+when+'">':''}<label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${[...new Set([...dates,when])].map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="outline" data-do="copyall">${I('copy',16)}Copy all</button></div></div>
+ return `<div class="btw heading"><h1>Levels only</h1><div class="actions">${dateControls()}<button class="outline" data-do="copyall">${I('copy',16)}Copy all</button></div></div>
  <p class="sm" style="margin:6px 0 16px">Highest price first, as you would draw them. No chart. Sensex stays provisional until its daily records come from an official source.</p><div class="lvgrid">${cols}</div>`
 }
+function dateControls(){
+ const min=range?range.first:(db[0]?db[0].day[0][0]:''),max=dates[0]||'';
+ return '<label class="date flex">'+I('calendar',17)+'<input type="date" id="pick" aria-label="Prep date" min="'+min+'" max="'+max+'" value="'+when+'"></label><button type="button" class="goBtn" id="go" data-do="go">Go</button>'
+}
+function busy(on){const l=$('loader');if(l)l.hidden=!on;const g=$('go');if(g){g.disabled=on;g.textContent=on?'Loading…':'Go'}document.body.classList.toggle('loading',on)}
 // Any prep date: recent days come from the data already loaded; older ones are fetched from the API and rebuilt as they were that morning.
 async function setWhen(v){
- if(!v||v===when)return;
+ if(!v||!/^\d{4}-\d{2}-\d{2}$/.test(v)){toast('Choose a date first');return}
+ if(v===when){toast('Already showing '+dateStr(v));return}
+ if(dates[0]&&v>dates[0]){toast('The latest prep date is '+dateStr(dates[0]));return}
+ busy(true);
  try{
-  if(dates.includes(v)){if(loadedBefore)await loadData()}
+  if(v>=(dates[dates.length-1]||'9')&&dates.includes(v)){if(loadedBefore)await loadData()}
   else await loadData(v)
- }catch{toast('No data for that date');render();return}
- when=v;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0;render()
+  when=v;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0
+ }catch{toast('No data for that date')}
+ render();busy(false)
 }
 function wireDates(){
- $('date').onchange=e=>setWhen(e.target.value);
- const p=$('pick');if(p)p.onchange=e=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value))return;setWhen(e.target.value)}
+ const g=$('go'),p=$('pick');
+ if(p)p.onkeydown=e=>{if(e.key==='Enter')setWhen(p.value)};
+ if(g)g.onclick=()=>setWhen(p.value)
 }
 function showPrep(){
  const plan=getPlan();
- return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${range?'<input type="date" id="pick" class="datepick" aria-label="Any past date" min="'+range.first+'" max="'+dates[0]+'" value="'+when+'">':''}<label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${[...new Set([...dates,when])].map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${dateControls()}<button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
  <div class="cards">${all.map(card).join('')}</div>
+ ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
  ${!real(asset)?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}
  <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p></div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
  <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="candles">${I('levels',16)}Candles</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
@@ -233,6 +244,7 @@ document.addEventListener('click',async e=>{
  if(p.change!==undefined){$('reflection').hidden=false;$('reflection').textContent=['Which candle changed your view? Compare its close with the condition you wrote down.','Name the feeling. What evidence has changed since you wrote the plan? Keep your original risk limits in view.','It is fine to leave the decision open. Write one observation you are waiting for.'][+p.change];return}
  if(!act)return;
  switch(act){
+ case 'go':break;
  case 'close':closeDlg();break;
  case 'source':source();break;
  case 'pause':pause();break;
@@ -258,8 +270,8 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',e=>{if(e.target.id==='memo'){e.preventDefault();memo=new FormData(e.target).get('text');persist();toast(storage?'Note saved in this browser':'Saved in memory for this tab')}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom&&!$('dlg').open){zoom=false;setChart()}});
-loadData().then(()=>{when=dates[0];all=db.map((_,i)=>calc(i,when));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
- .catch(err=>{$('app').innerHTML='<div class="panel pad"><h2>Data files not found</h2><p>'+safe(err.message)+'</p><p class="sm">Generate them with <code>export-frontend frontend/data</code> and serve this folder over HTTP.</p></div>'});
+busy(true);loadData().then(()=>{busy(false);when=dates[0];all=db.map((_,i)=>calc(i,when));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
+ .catch(err=>{busy(false);$('app').innerHTML='<div class="panel pad"><h2>Data files not found</h2><p>'+safe(err.message)+'</p><p class="sm">Generate them with <code>export-frontend frontend/data</code> and serve this folder over HTTP.</p></div>'});
 
 // Live prices exist only when the server has Angel One set up. Any failure just leaves the archive values in place.
 async function pollLive(){
