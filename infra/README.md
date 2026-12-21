@@ -21,7 +21,7 @@ One-time setup (needs your AWS and GitHub admin rights):
 3. Run **Deploy to AWS** (Actions, Run workflow). The first run creates everything and then **stops on purpose** at the secrets check.
 4. In AWS Secrets Manager open `marketlens/app` and set the real values (never in chat or the repo):
    - `MARKETLENS_DB_PASSWORD`: a long random string.
-   - `MARKETLENS_USER` / `MARKETLENS_PASSWORD_HASH`: your login. Make the hash with `docker run --rm caddy:2 caddy hash-password`.
+   - `MARKETLENS_USER` / `MARKETLENS_PASSWORD`: your login. Type the password you will sign in with; the server turns it into the hash Caddy needs and never writes the plain text to its files. (An older secret with `MARKETLENS_PASSWORD_HASH` still works if you paste a bcrypt hash there.)
    - `MARKETLENS_ANGEL_*`: leave empty until you are ready; the page then shows archive values.
 5. Run **Deploy to AWS** again, this time with **load_archive** ticked. It deploys, then rebuilds the database from the public sources in the background (30 to 60 minutes; follow `tail -f /var/log/marketlens-load.log` on the server through SSM).
 6. Open `https://<elastic_ip>` (printed in the run summary). The certificate is self-signed on an IP, so the browser warns once; accept it, then sign in. With a domain later, set `domain_name` and point its A record at the IP.

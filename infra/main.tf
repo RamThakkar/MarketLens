@@ -111,7 +111,7 @@ resource "aws_secretsmanager_secret_version" "app" {
     MARKETLENS_DB_PASSWORD       = "CHANGE-ME"
     MARKETLENS_DOMAIN            = var.domain_name != "" ? var.domain_name : aws_eip.server.public_ip
     MARKETLENS_USER              = "ram"
-    MARKETLENS_PASSWORD_HASH     = "CHANGE-ME"
+    MARKETLENS_PASSWORD          = "CHANGE-ME"
     MARKETLENS_ANGEL_API_KEY     = ""
     MARKETLENS_ANGEL_CLIENT_CODE = ""
     MARKETLENS_ANGEL_PIN         = ""
