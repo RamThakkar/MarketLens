@@ -29,8 +29,8 @@ jobs:
           cmds=$(jq -cn --arg d "$sql_daily" --arg m "$sql_min" '{commands: [
             "echo === load script running? ; pgrep -fa load-archive || echo no",
             "echo === last lines of the load log ; tail -n 15 /var/log/marketlens-load.log 2>/dev/null || echo no log yet",
-            "cd /opt/marketlens && echo === daily records && docker compose exec -T db psql -U marketlens -d marketlens -c \($d)",
-            "cd /opt/marketlens && echo === minute candles && docker compose exec -T db psql -U marketlens -d marketlens -c \($m)",
+            "cd /opt/marketlens && echo === daily records && docker compose exec -T db psql -U marketlens -d marketlens -c '\($d)'",
+            "cd /opt/marketlens && echo === minute candles && docker compose exec -T db psql -U marketlens -d marketlens -c '\($m)'",
             "cd /opt/marketlens && echo === containers && docker compose ps"
           ]}')
           id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "status" --parameters "$cmds" --query Command.CommandId --output text)
