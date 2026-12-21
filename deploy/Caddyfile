@@ -1,5 +1,13 @@
-# Automatic HTTPS for the domain, and one login in front of everything (the journal and playbook are personal).
+# One login in front of everything (the journal and playbook are personal).
+# MARKETLENS_DOMAIN is the server's IP address until you have a domain. A bare IP sends no name when the browser connects,
+# so default_sni tells Caddy which certificate to use, and "tls internal" makes it issue its own (the browser warns once).
+# With a real domain, set MARKETLENS_TLS in the secret to your e-mail address and Caddy gets a public certificate instead.
+{
+	default_sni {$MARKETLENS_DOMAIN}
+}
+
 {$MARKETLENS_DOMAIN} {
+	tls {$MARKETLENS_TLS:internal}
 	basic_auth {
 		{$MARKETLENS_USER} {$MARKETLENS_PASSWORD_HASH}
 	}

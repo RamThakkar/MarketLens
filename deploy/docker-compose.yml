@@ -42,6 +42,7 @@ services:
       MARKETLENS_DOMAIN: ${MARKETLENS_DOMAIN:?missing}
       MARKETLENS_USER: ${MARKETLENS_USER:?missing}
       MARKETLENS_PASSWORD_HASH: ${MARKETLENS_PASSWORD_HASH:?missing}
+      MARKETLENS_TLS: ${MARKETLENS_TLS:-internal}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
