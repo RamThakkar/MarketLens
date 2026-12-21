@@ -45,7 +45,7 @@ function dateControls(){
  return '<label class="date flex">'+I('calendar',17)+'<input type="date" id="pick" aria-label="Prep date" min="'+min+'" max="'+max+'" value="'+when+'"></label><button type="button" class="goBtn" id="go" data-do="go">Go</button>'
 }
 // A prep date after the last stored session has no candles of its own: show the levels alone on an empty chart
-function autoCandles(){candles=!real(asset)||!!db[asset].min[when]}
+function autoCandles(){candles=true}
 function nextDay(v){const d=new Date(v+'T00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
 function busy(on){const l=$('loader');if(l)l.hidden=!on;const g=$('go');if(g){g.disabled=on;g.textContent=on?'Loading…':'Go'}document.body.classList.toggle('loading',on)}
 // Any prep date: recent days come from the data already loaded; older ones are fetched from the API and rebuilt as they were that morning.
@@ -107,7 +107,12 @@ function paint(){
  if(!W||!H)return;
  cv.width=W*r;cv.height=H*r;ctx.scale(r,r);
  let full=cur.frames[tf],n=Math.min(count,full.length),dr=full.length-Math.min(offset,full.length-n),a=full.slice(dr-n,dr);
- let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/n;
+ // Like a TradingView session-levels study: each session carries its own lines, and a prep date with no candles yet gets an empty session on the right.
+ let timed=candles&&show&&!!a[n-1]?.time&&real(asset),sessions=[];
+ if(timed){for(let j=0;j<n;j++){const s=sessions.at(-1);if(s&&s.date===a[j].date)s.j1=j;else sessions.push({date:a[j].date,j0:j,j1:j})}}
+ let extra=timed&&offset===0&&end(a).date<when?Math.max(8,Math.min(n,sessions.at(-1).j1-sessions.at(-1).j0+1)):0;
+ if(extra)sessions.push({date:when,j0:n,j1:n+extra-1,blank:true});
+ let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+extra);
  let vis=cur.lines.filter(v=>!hidden.has(v.id));
  let l=candles?Math.min(...a.map(x=>x.ohlc[2])):Math.min(...vis.map(v=>v.low)),h=candles?Math.max(...a.map(x=>x.ohlc[1])):Math.max(...vis.map(v=>v.high)),extent=h-l||1;
  let min=l-extent*.075,max=h+extent*.08;
@@ -138,7 +143,19 @@ function paint(){
   }prior=b.date
  }
  ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip();
- for(let {v,yp} of tags){
+ if(sessions.length&&show){
+  for(const s of sessions){
+   const ls=levelsAt(asset,s.date);if(!ls)continue;
+   const x0=Math.max(left,left+s.j0*spacing),x1=Math.min(right,left+(s.j1+1)*spacing);
+   if(s.j0>0){line(x0,top,x0,base,'#c8d1dd',1,[4,4]);}
+   for(const v of ls){
+    if(hidden.has(v.id))continue;
+    if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(x0,y(v.high),x1-x0,y(v.low)-y(v.high))}
+    ctx.globalAlpha=(focus&&focus!==v.id)?.2:.84;line(x0,y(v.value),x1,y(v.value),v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1
+   }
+  }
+  if(extra){const s=sessions.at(-1),sx=left+s.j0*spacing;ctx.restore();ctx.save();text(dateStr(when,1),sx+spacing*extra/2,H-15,'#1c354a','center',mobile?11:13,true);ctx.restore();ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip()}
+ }else for(let {v,yp} of tags){
   if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(left,y(v.high),right-left,y(v.low)-y(v.high))}
   ctx.globalAlpha=(focus&&focus!==v.id) ? .2 : .84;line(left,yp,right,yp,v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1
  }
@@ -156,7 +173,7 @@ function paint(){
   ctx.fillStyle=v.color+(focus===v.id?'29':'13');ctx.beginPath();ctx.roundRect(right+6,ty-10,W-right-9,20,4);ctx.fill();
   text(v.id,right+10,ty,v.color,'left',mobile?10:12,true);text(fmt(v.value),W-7,ty,v.color,'right',mobile?10:12,true)
  }
- $('range').textContent=!candles?'Levels for '+dateStr(when)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
+ $('range').textContent=!candles?'Levels for '+dateStr(when)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+(extra?' · '+dateStr(when,1)+' levels ahead':'')+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
  let hint=$('hint');hint.hidden=true;let pointer=n-1;
  function display(j){pointer=Math.min(n-1,Math.max(0,j));let b=a[pointer];hint.hidden=false;hint.textContent=dateStr(b.date,1)+' '+b.time+'   '+['O','H','L','C'].map((k,t)=>k+' '+fmt(b.ohlc[t])).join('  ·  ')+(ema?'   EMA '+fmt(b.ema):'');hint.style.top=y(b.ohlc[1])<H*.34?'auto':'8px';hint.style.bottom=hint.style.top==='auto'?'37px':'auto'}
  cv.onpointermove=e=>candles&&display(Math.floor((e.offsetX-left)/spacing));cv.onpointerleave=cv.onblur=()=>hint.hidden=true;

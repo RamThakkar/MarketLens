@@ -29,7 +29,7 @@ async function fetchData(f,before){
 let range=null,loadedBefore='';
 async function loadData(before){
  const real_=await Promise.all(FILES.map(f=>fetchData(f,before)));
- loadedBefore=before||'';
+ loadedBefore=before||'';for(const k in levelCache)delete levelCache[k];
  db=[...real_,...[3,4,5].map(i=>mock(i,real_[0]))];
  if(!before){
   const last=end(real_[0].day)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
@@ -37,6 +37,33 @@ async function loadData(before){
   dates=[nx.toISOString().slice(0,10),...real_[0].day.slice(-5).map(d=>d[0]).reverse()];
  }
  if(!range)try{const r=await fetch('api/range',{cache:'no-store'});if(r.ok){const j=await r.json();if(j.first)range=j}}catch{}
+}
+function buildLevels(day,week){
+ const [,H,L,C]=end(day).ohlc;
+ const [,high,low,close]=end(week).ohlc;
+ const levels=calculateLevels({high:H, low:L, close:C}, {high,low,close});
+ const {WP:wp, CPR:{low:bc, pivot:P, high:tc}}=levels;
+ const lines=[
+ ['R1','Resistance 1',levels.R1,'#c25346','2 × daily pivot − previous low'],
+ ['PDH','Previous high',H,'#c25346','Highest price of the previous session'],
+ ['WP','Weekly pivot',wp,'#7750c9','Average of the last completed week’s high, low and close'],
+ ['PDC','Previous close',C,'#47566c','The close from the daily record'],
+ ['TC','Top pivot (TC)',tc,'#2f70ce','Upper edge of the central pivot range: 2 × daily pivot − bottom pivot'],
+ ['CPR','Central pivot (P)',P,'#2f70ce','Average of the previous high, low and close. The shaded band runs from the bottom pivot to the top pivot.'],
+ ['BC','Bottom pivot (BC)',bc,'#2f70ce','Lower edge of the central pivot range: the midpoint of the previous high and low'],
+ ['S1','Support 1',levels.S1,'#048774','2 × daily pivot − previous high'],
+ ['PDL','Previous low',L,'#048774','Lowest price of the previous session']
+ ].map(([id,name,value,color,formula])=>({id,name,value,color,formula,low:id==='CPR'?bc:value,high:id==='CPR'?tc:value})).sort((a,b)=>b.value-a.value);
+ return {H,L,C,wp,bc,tc,P,lines}
+}
+// Levels for any prep date (the previous session and the last completed week before it), used to draw each session's own lines.
+const levelCache={};
+function levelsAt(asset,when){
+ const key=asset+'|'+when;if(levelCache[key]!==undefined)return levelCache[key];
+ const days=db[asset].day.filter(d=>d[0]<when).map(d=>({date:d[0],ohlc:d.slice(1,5)}));
+ const byWeek={};for(const b of days)(byWeek[monday(b.date)]??=[]).push(b);
+ const week=Object.entries(byWeek).filter(([k])=>k<monday(when)).map(([k,v])=>({date:k,ohlc:aggregate(v.map(b=>b.ohlc))}));
+ return levelCache[key]=days.length&&week.length?buildLevels(days,week).lines:null
 }
 function calc(asset,when){
  let data=db[asset],days=data.day.filter(d=>d[0]<when),date=end(days)[0],day=days.map(d=>({date:d[0],ohlc:d.slice(1,5),time:'',flag:d[5]||0}));
@@ -51,21 +78,8 @@ function calc(asset,when){
  for(let a of Object.values(frames)){
   let ema=a[0].ohlc[3];for(let b of a){ema+=(b.ohlc[3]-ema)*2/21;b.ema=ema}
  }
- const [,H,L,C]=end(day).ohlc,prev=day.at(-2).ohlc[3];
- const [,high,low,close]=end(week).ohlc;
- const levels=calculateLevels({high:H, low:L, close:C}, {high,low,close});
- const {WP:wp, CPR:{low:bc, pivot:P, high:tc}}=levels;
- let lines=[
- ['R1','Resistance 1',levels.R1,'#c25346','2 × daily pivot − previous low'],
- ['PDH','Previous high',H,'#c25346','Highest price of the previous session'],
- ['WP','Weekly pivot',wp,'#7750c9','Average of the last completed week’s high, low and close'],
- ['PDC','Previous close',C,'#47566c','The close from the daily record'],
- ['TC','Top pivot (TC)',tc,'#2f70ce','Upper edge of the central pivot range: 2 × daily pivot − bottom pivot'],
- ['CPR','Central pivot (P)',P,'#2f70ce','Average of the previous high, low and close. The shaded band runs from the bottom pivot to the top pivot.'],
- ['BC','Bottom pivot (BC)',bc,'#2f70ce','Lower edge of the central pivot range: the midpoint of the previous high and low'],
- ['S1','Support 1',levels.S1,'#048774','2 × daily pivot − previous high'],
- ['PDL','Previous low',L,'#048774','Lowest price of the previous session']
- ].map(([id,name,value,color,formula])=>({id,name,value,color,formula,low:id==='CPR'?bc:value,high:id==='CPR'?tc:value})).sort((a,b)=>b.value-a.value);
+ const prev=day.at(-2).ohlc[3];
+ const {H,L,C,wp,bc,tc,P,lines}=buildLevels(day,week);
  // Count distinct sessions even if a session has fewer than 25 candles.
  // Levels and visit counts use only sessions before the prep date; the prep date's own candles (if stored) are only drawn.
  const sessions=new Set([...new Set(frames['15m'].map(b=>b.date).filter(d=>d<when))].slice(-5));
