@@ -28,6 +28,7 @@ function card(a,i){
 function levels(){
  return '<div class="leveltop"><div class="btw"><h2>Key levels</h2>'+icon('sliders','custom','Choose visible levels')+'</div><p class="sm">Prior visits over five sessions</p></div><div class="levelhead"><span>Reference</span><span>Level</span><span>Visits</span></div>'+
  cur.lines.map(l=>'<button class="levelrow '+(hidden.has(l.id)?'dim':'')+'" data-line="'+l.id+'"><span class="flex"><i class="lmark" style="--t:'+l.color+'"></i>'+l.name+'</span><span class="num">'+fmt(l.value)+''+'</span><span class="count">'+l.visits.length+'</span></button>').join('')+
+ (cur.sr&&cur.sr.length?'<div class="levelhead srh"><span>Historical price action</span><span>Level</span><span>Swings</span></div>'+cur.sr.map(l=>'<div class="levelrow" title="'+l.formula+'"><span class="flex"><i class="lmark" style="--t:'+l.color+'"></i>'+l.name.split(' (')[0]+'</span><span class="num">'+fmt(l.value)+'</span><span class="count">'+l.touches+'</span></div>').join(''):'')+
  '<div class="levelactions row"><button class="outline" data-do="copy">'+I('copy',16)+'Copy levels</button><button class="soft" data-do="csv">'+I('file',16)+'Export CSV</button></div>'
 }
 function frameBtns(){
@@ -124,7 +125,7 @@ function paint(){
  let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
  function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
  function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
- let lines=cur.lines.filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
+ let srOn=real(asset)&&show&&cur.sr?cur.sr:[],lines=[...cur.lines,...srOn].sort((p,q)=>q.value-p.value).filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
  for(let v of lines){let yp=y(Math.max(min,Math.min(max,v.value)));let ty=Math.max(yp,(end(tags)?.ty??-10)+24);tags.push({v,yp,ty})}
  for(let i=tags.length-1;i>=0;i--)tags[i].ty=Math.min(tags[i].ty,i===tags.length-1?base:tags[i+1].ty-24);
  let rounded=Math.pow(10,Math.floor(Math.log10((max-min)/6))),step=[1,2,2.5,4,5,10].map(m=>m*rounded).find(k=>k>=(max-min)/8);
@@ -148,7 +149,7 @@ function paint(){
    const ls=levelsAt(asset,s.date);if(!ls)continue;
    const x0=Math.max(left,left+s.j0*spacing),x1=Math.min(right,left+(s.j1+1)*spacing);
    if(s.j0>0){line(x0,top,x0,base,'#c8d1dd',1,[4,4]);}
-   for(const v of ls){
+   for(const v of (s===sessions.at(-1)?[...ls,...srOn]:ls)){
     if(hidden.has(v.id))continue;
     if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(x0,y(v.high),x1-x0,y(v.low)-y(v.high))}
     ctx.globalAlpha=(focus&&focus!==v.id)?.2:.84;line(x0,y(v.value),x1,y(v.value),v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1

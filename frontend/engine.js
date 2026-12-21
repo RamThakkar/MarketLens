@@ -65,6 +65,22 @@ function levelsAt(asset,when){
  const week=Object.entries(byWeek).filter(([k])=>k<monday(when)).map(([k,v])=>({date:k,ohlc:aggregate(v.map(b=>b.ohlc))}));
  return levelCache[key]=days.length&&week.length?buildLevels(days,week).lines:null
 }
+// Historical price-action support/resistance: daily swing highs and lows (a bar that is the highest/lowest of the 2 bars on each side)
+// from the last 120 sessions before the prep date, merged when within 0.25% of each other. A level needs at least 2 swings.
+// This is a description of where price turned before. It says nothing about whether it will turn there again.
+function structure(days,close){
+ const d=days.slice(-120),K=2,pts=[];
+ for(let i=K;i<d.length-K;i++){
+  const hi=d[i][2],lo=d[i][3];
+  if(d.slice(i-K,i).concat(d.slice(i+1,i+K+1)).every(x=>x[2]<hi))pts.push({p:hi,date:d[i][0],kind:'high'});
+  if(d.slice(i-K,i).concat(d.slice(i+1,i+K+1)).every(x=>x[3]>lo))pts.push({p:lo,date:d[i][0],kind:'low'});
+ }
+ pts.sort((a,b)=>a.p-b.p);const groups=[];
+ for(const q of pts){const g=groups.at(-1);if(g&&q.p<=g.sum/g.n*1.0025){g.n++;g.sum+=q.p;g.items.push(q)}else groups.push({n:1,sum:q.p,items:[q]})}
+ const zones=groups.filter(g=>g.n>=2).map(g=>({value:Math.round(g.sum/g.n*100)/100,touches:g.n,dates:g.items.map(x=>x.date+' '+x.kind)}));
+ const above=zones.filter(z=>z.value>close).sort((a,b)=>a.value-b.value).slice(0,3),below=zones.filter(z=>z.value<=close).sort((a,b)=>b.value-a.value).slice(0,3);
+ return [...above,...below].sort((a,b)=>b.value-a.value).map(z=>({id:'SR'+z.value.toFixed(0),name:(z.value>close?'Resistance zone':'Support zone')+' ('+z.touches+' swings)',value:z.value,color:'#6f8a3d',low:z.value,high:z.value,touches:z.touches,dates:z.dates,formula:'Daily swing highs/lows that clustered within 0.25%: '+z.dates.join(', '),visits:[]}))
+}
 function calc(asset,when){
  let data=db[asset],days=data.day.filter(d=>d[0]<when),date=end(days)[0],day=days.map(d=>({date:d[0],ohlc:d.slice(1,5),time:'',flag:d[5]||0}));
  const intraday=interval=>Object.keys(data.min).filter(k=>k<=when).sort().flatMap(k=>{
@@ -86,7 +102,7 @@ function calc(asset,when){
  const recent=frames['15m'].filter(b=>sessions.has(b.date));
  for(const line of lines) line.visits=findVisits(recent,line);
  const used=day.filter(b=>b.date===date||(b.date>=week.at(-1).date&&b.date<monday(when))).map(b=>b.flag);
- return {date,frames,H,L,C,prev,wp,bc,tc,P,lines,asset,when,provisional:Math.max(0,...used)}
+ return {date,frames,H,L,C,prev,wp,bc,tc,P,lines,sr:structure(days,C),asset,when,provisional:Math.max(0,...used)}
 }
 function context(a){
  let p=a.at(-2).ohlc,q=end(a).ohlc,hi=q[1]>p[1],lo=q[2]<p[2];
