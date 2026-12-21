@@ -24,14 +24,13 @@ jobs:
         run: |
           instance=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=marketlens-server" "Name=instance-state-name,Values=running" --query 'Reservations[0].Instances[0].InstanceId' --output text)
           [ "$instance" != "None" ] || { echo "::error::No running marketlens-server."; exit 1; }
-          sql_daily='select "Instrument", "Source", count(*) as rows, min("TradingDate") as first, max("TradingDate") as last from daily_bar group by 1,2 order by 1,2;'
-          sql_min='select "Instrument", count(*) as candles, min("StartUtc")::date as first, max("StartUtc")::date as last from candle_1m group by 1 order by 1;'
-          cmds=$(jq -cn --arg d "$sql_daily" --arg m "$sql_min" '{commands: [
+          sql='select "Instrument", "Source", count(*) as rows, min("TradingDate") as first, max("TradingDate") as last from daily_bar group by 1,2 order by 1,2; select "Instrument", count(*) as candles, min("StartUtc")::date as first, max("StartUtc")::date as last from candle_1m group by 1 order by 1;'
+          b64=$(printf '%s' "$sql" | base64 -w0)
+          cmds=$(jq -cn --arg b "$b64" '{commands: [
             "echo === load script running? ; pgrep -fa load-archive || echo no",
-            "echo === last lines of the load log ; tail -n 15 /var/log/marketlens-load.log 2>/dev/null || echo no log yet",
-            "cd /opt/marketlens && echo === daily records && docker compose exec -T db psql -U marketlens -d marketlens -c '\($d)'",
-            "cd /opt/marketlens && echo === minute candles && docker compose exec -T db psql -U marketlens -d marketlens -c '\($m)'",
-            "cd /opt/marketlens && echo === containers && docker compose ps"
+            "echo === last lines of the load log ; tail -n 6 /var/log/marketlens-load.log 2>/dev/null || echo no log yet",
+            "echo === database ; cd /opt/marketlens && echo \($b) | base64 -d | docker compose exec -T db psql -U marketlens -d marketlens -f -",
+            "echo === containers ; cd /opt/marketlens && docker compose ps"
           ]}')
           id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "status" --parameters "$cmds" --query Command.CommandId --output text)
           for _ in $(seq 1 30); do
