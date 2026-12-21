@@ -1,0 +1,233 @@
+'use strict';
+const paths={
+ map:'M4 3v18h17M8 14l4-5 4 3 5-7',book:'M6 3h14v18H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM3 17q1-2 3-2h14M8 7h8m-8 4h5',rules:'M12 6Q6 3 2 5v14q4-2 10 1 6-3 10-1V5q-4-2-10 1v14',calendar:'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18',down:'m6 9 6 6 6-6',pen:'M13 6l5 5M4 20l5-1L21 7q1-1-1-3t-3-1L5 15z',edit:'M12 5H5q-2 0-2 2v12q0 2 2 2h12q2 0 2-2v-7M9 15l4-1 8-8q1-1-1-3t-3-1l-8 9z',
+ bank:'M2 9l10-6 10 6H2zm3 3v6m5-6v6m4-6v6m5-6v6M2 21h20',oil:'M12 2C10 7 5 10 5 15a7 7 0 0 0 14 0C19 10 14 7 12 2ZM9 15q0 2 2 3',gold:'M9 4h6l3 6H6zM5 13h5l2 6H2zm9 0h5l3 6H12z',nse:'M5 18V6l14 12V6',coin:'M6 5h9a3.5 3.5 0 0 1 0 7H8m7 0a3.5 3.5 0 0 1 0 7H6M8 5v14M10 2v3m4-3v3m-4 14v3m4-3v3',
+ sliders:'M3 6h6m4 0h8M3 18h11m4 0h3M3 12h2m4 0h12M9 4h4v4H9zm-4 6h4v4H5zm9 6h4v4h-4z',expand:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',collapse:'M9 3v6H3m12-6v6h6M9 21v-6H3m12 6v-6h6',minus:'M5 12h14',plus:'M5 12h14M12 5v14',close:'M5 5l14 14M5 19 19 5',reset:'M4 11a8 8 0 1 1 2 7M4 5v6h6',copy:'M9 9h12v12H9zM5 15H3V3h12v2',file:'M5 3h10l4 4v14H5zM9 11h6m-6 4h6',check:'M5 12l4 4L20 5',idea:'M9 18h6m-6 3h6M8 15a7 7 0 1 1 8 0',info:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v5m0-9v.3',levels:'M3 6h18M3 12h18M3 18h18',wave:'M1 15h5l4-9 4 13 4-9h5',pause:'M9 7v10m6-10v10M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',eye:'M2 12q10-16 20 0-10 16-20 0Zm7 0a3 3 0 1 0 6 0 3 3 0 0 0-6 0'
+};
+const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>';
+const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
+let asset=0,when=dates[0],page='prep',tf='15m',count=44,ema=true,show=true,hidden=new Set,focus='',zoom=false,offset=0;
+let all=db.map((_,i)=>calc(i,when)),cur=all[0],plans=[],memo='',storage=true,observer=null,noticeId;
+try{plans=JSON.parse(localStorage.getItem('ml-plans')||'[]');memo=localStorage.getItem('ml-memo')||''}catch{storage=false}
+const id=()=>asset+'-'+when, getPlan=()=>plans.find(p=>p.key===id());
+function persist(){try{localStorage.setItem('ml-plans',JSON.stringify(plans));localStorage.setItem('ml-memo',memo)}catch{storage=false}}
+function toast(v){clearTimeout(noticeId);$('toast').textContent=v;$('toast').className='toast show';noticeId=setTimeout(()=>$('toast').className='toast',3500)}
+function modal(title,b){$('dlg').innerHTML='<div class="cap btw"><h2 id="modalTitle">'+title+'</h2>'+icon('close','close','Close')+'</div><div class="body">'+b+'</div>';if(!$('dlg').open)$('dlg').showModal();$('dlg').scrollTop=0}
+function closeDlg(){$('dlg').close()}
+function spark(a,i,up){
+ let prices=a.frames['15m'].slice(-30).map(b=>b.ohlc[3]);let min=Math.min(...prices),range=Math.max(...prices)-min||1;
+ let ln=prices.map((v,j)=>((100*j/(prices.length-1)).toFixed(1))+','+(32-(v-min)/range*28).toFixed(1)).join(' ');
+ let c=up?'#008c74':'#d55460';
+ return '<svg class="spark" viewBox="-1 0 102 42" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient x1="0" y1="0" x2="0" y2="1" id="sg'+i+'"><stop stop-color="'+c+'" stop-opacity=".17"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#sg'+i+')" points="0,42 '+ln+' 100,42"/><polyline fill="none" points="'+ln+'" stroke="'+c+'" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>'
+}
+function card(a,i){
+ let rise=a.C>=a.prev,cl=['#2559ab','#7854bc','#a76c00','#344760','#e6790a'][i],bg=['#e1edff','#f0ebff','#fff1ca','#e9eef4','#ffeddc'][i];
+ return '<button class="asset '+(i===asset?'sel':'')+'" data-asset="'+i+'" aria-pressed="'+(i===asset)+'" aria-label="'+markets[i]+(i?' sample data':' historical data')+'"><div class="flex"><div class="symbol" style="--t:'+cl+';--fill:'+bg+'">'+I(['nse','bank','gold','oil','coin'][i],18)+'</div><div class="name">'+markets[i]+'</div><span class="source">'+(i?'Sample':'History')+'</span></div><div class="price">'+fmt(a.C)+'</div><span class="chg '+(rise?'pos':'neg')+'">'+signed((a.C/a.prev-1)*100)+'%</span>'+spark(a,i,rise)+'</button>'
+}
+function levels(){
+ return '<div class="leveltop"><div class="btw"><h2>Key levels</h2>'+icon('sliders','custom','Choose visible levels')+'</div><p class="sm">Prior visits over five sessions</p></div><div class="levelhead"><span>Reference</span><span>Level</span><span>Visits</span></div>'+
+ cur.lines.map(l=>'<button class="levelrow '+(hidden.has(l.id)?'dim':'')+'" data-line="'+l.id+'"><span class="flex"><i class="lmark" style="--t:'+l.color+'"></i>'+l.name+'</span><span class="num">'+fmt(l.value)+(l.id==='CPR'?'<small>Midpoint</small>':'')+'</span><span class="count">'+l.visits.length+'</span></button>').join('')+
+ '<div class="levelactions row"><button class="outline" data-do="copy">'+I('copy',16)+'Copy levels</button><button class="soft" data-do="csv">'+I('file',16)+'Export CSV</button></div>'
+}
+function frameBtns(){
+ return Object.keys(cur.frames).map(k=>'<button data-tf="'+k+'" class="'+(k===tf?'sel':'')+'" aria-pressed="'+(k===tf)+'">'+k+'</button>').join('')
+}
+function showPrep(){
+ const plan=getPlan();
+ return `<div class="btw heading"><h1>Morning prep</h1><div class="actions"><label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${dates.map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ <div class="cards">${all.map(card).join('')}</div>
+ ${asset?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}
+ <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${asset?'Simulated':'Historical'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p></div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
+ <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
+ <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
+ <div class="btw chartfoot"><span id="range"></span><button data-do="source" class="linky">${I('info',15)}Data notes</button></div></section>
+ <section class="panel levels" id="levels">${levels()}</section></div>
+ <div class="grid lower"><section class="panel pad"><div class="btw"><h2>Trend context</h2><button class="linky" data-do="trend">${I('info',15)}Method</button></div>
+ <div class="contexts">${[['1W','Weekly'],['1D','Daily'],['1H','Hourly']].map(([k,v])=>{let c=context(cur.frames[k]);return '<button data-tf="'+k+'"><small>'+v+'</small><span>'+c[0]+'</span><small>'+c[1]+' 20 EMA</small></button>'}).join('')}</div></section>
+ <section class="panel pad coach"><h2>${I('idea',19)}Review prompt</h2><p>${plan?promptFor(plan):'If price bounces, what would convince you the trend has changed?'}</p><button class="linky" data-do="pause">${I('pause',17)}Pause &amp; check</button></section></div>`
+}
+function render(){
+ if(observer)observer.disconnect();document.body.style.overflow='';
+ $('nav').innerHTML=[['prep','map','Level map'],['journal','book','Journal'],['rules','rules','Playbook']].map(([v,k,title])=>'<button class="'+(v===page?'sel':'')+'" data-page="'+v+'">'+I(k,18)+title+'</button>').join('');
+ $('app').innerHTML=page==='prep'?showPrep():page==='journal'?journal():playbook();
+ if(page==='prep'){
+  observer=new ResizeObserver(()=>paint());observer.observe($('view'));setChart();
+  $('levels').onpointerover=e=>{let b=e.target.closest('[data-line]');if(b&&b.dataset.line!==focus){focus=b.dataset.line;paint()}};
+  $('levels').onpointerleave=()=>{focus='';paint()};
+  $('date').onchange=e=>{when=e.target.value;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0;render()};
+ }
+}
+function setChart(){
+ document.body.style.overflow=zoom?'hidden':'';
+ $('seg').innerHTML=frameBtns();
+ let b=$('chartcard');b.classList.toggle('zoom',zoom);
+ let exp=b.querySelector('[data-do="expand"]');exp.innerHTML=I(zoom?'collapse':'expand');exp.setAttribute('aria-label',zoom?'Restore chart':'Expand chart');
+ for(let [name,yes] of [['ema',ema],['levels',show]]){let t=b.querySelector('[data-do="'+name+'"]');t.classList.toggle('off',!yes);t.setAttribute('aria-pressed',yes)}
+ paint()
+}
+function paint(){
+ if(page!=='prep')return;
+ let box=$('view'),cv=$('plot'),ctx=cv.getContext('2d'),W=box.clientWidth,H=box.clientHeight,r=Math.min(window.devicePixelRatio||1,2.5),mobile=W<550;
+ if(!W||!H)return;
+ cv.width=W*r;cv.height=H*r;ctx.scale(r,r);
+ let full=cur.frames[tf],n=Math.min(count,full.length),dr=full.length-Math.min(offset,full.length-n),a=full.slice(dr-n,dr);
+ let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/n;
+ let l=Math.min(...a.map(x=>x.ohlc[2])),h=Math.max(...a.map(x=>x.ohlc[1])),extent=h-l||1;
+ let min=l-extent*.075,max=h+extent*.08;
+ if(show)for(let line of cur.lines){
+  if(hidden.has(line.id))continue;
+  if(line.high<=h+extent*.14)max=Math.max(max,line.high+extent*.036);
+  if(line.low>=l-extent*.14)min=Math.min(min,line.low-extent*.036);
+ }
+ let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
+ function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
+ function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
+ let lines=cur.lines.filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
+ for(let v of lines){let yp=y(Math.max(min,Math.min(max,v.value)));let ty=Math.max(yp,(end(tags)?.ty??-10)+24);tags.push({v,yp,ty})}
+ for(let i=tags.length-1;i>=0;i--)tags[i].ty=Math.min(tags[i].ty,i===tags.length-1?base:tags[i+1].ty-24);
+ let rounded=Math.pow(10,Math.floor(Math.log10((max-min)/6))),step=[1,2,2.5,4,5,10].map(m=>m*rounded).find(k=>k>=(max-min)/8);
+ for(let p=Math.ceil(min/step)*step;p<=max;p+=step){
+  line(left,y(p),right,y(p),'#ecf0f4');if(!tags.some(t=>Math.abs(t.ty-y(p))<22))text(Math.round(p).toLocaleString('en-US'),W-7,y(p),'#697a91','right',mobile?11:13)
+ }
+ let last=-80,prior='';
+ for(let j=0;j<n;j++){
+  let b=a[j],sep=b.time&&prior!==b.date&&j>0;
+  if(sep)line(x(j)-spacing/2,top,x(j)-spacing/2,base,'#c8d1dd',1,[4,4]);
+  let tx=sep?x(j)-spacing/2:Math.max(x(j),mobile?26:35);
+  let nextSep=b.time&&a.slice(j+1,j+1+Math.ceil(61/spacing)).find(b1=>b1.date!==b.date);
+  if((!nextSep||sep||j===0)&&(sep||tx-last>(mobile?76:94)||j===0)&&tx-last>55&&tx<right-8){
+   text((sep||!b.time||j===0)?dateStr(b.date,1):b.time,tx,H-15,sep?'#1c354a':'#62738a','center',mobile?11:13,sep);
+   if(!sep)line(tx,top,tx,base,'#f1f3f7');last=tx;
+  }prior=b.date
+ }
+ ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip();
+ for(let {v,yp} of tags){
+  if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(left,y(v.high),right-left,y(v.low)-y(v.high))}
+  ctx.globalAlpha=(focus&&focus!==v.id) ? .2 : .84;line(left,yp,right,yp,v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1
+ }
+ if(ema){
+  ctx.beginPath();ctx.strokeStyle='#4275dd';ctx.lineWidth=1.8;ctx.lineJoin='round';
+  a.forEach((b,j)=>ctx.lineTo(x(j),y(b.ema)));ctx.stroke()
+ }
+ a.forEach(({ohlc:[o,hi,lo,c]},j)=>{
+  let color=c>=o?'#009883':'#df4657',w=Math.max(1.4,Math.min(21,spacing*.65));
+  line(x(j),y(hi),x(j),y(lo),color,spacing>7?1.55:1);
+  ctx.fillStyle=color;ctx.fillRect(x(j)-w/2,y(Math.max(c,o)),w,Math.max(.9,Math.abs(y(c)-y(o))))
+ });ctx.restore();
+ for(let {v,ty,yp} of tags){
+  line(right,yp,right+6,ty,v.color,1);
+  ctx.fillStyle=v.color+(focus===v.id?'29':'13');ctx.beginPath();ctx.roundRect(right+6,ty-10,W-right-9,20,4);ctx.fill();
+  text(v.id,right+10,ty,v.color,'left',mobile?10:12,true);text(fmt(v.value),W-7,ty,v.color,'right',mobile?10:12,true)
+ }
+ $('range').textContent=dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
+ let hint=$('hint');hint.hidden=true;let pointer=n-1;
+ function display(j){pointer=Math.min(n-1,Math.max(0,j));let b=a[pointer];hint.hidden=false;hint.textContent=dateStr(b.date,1)+' '+b.time+'   '+['O','H','L','C'].map((k,t)=>k+' '+fmt(b.ohlc[t])).join('  ·  ')+(ema?'   EMA '+fmt(b.ema):'');hint.style.top=y(b.ohlc[1])<H*.34?'auto':'8px';hint.style.bottom=hint.style.top==='auto'?'37px':'auto'}
+ cv.onpointermove=e=>display(Math.floor((e.offsetX-left)/spacing));cv.onpointerleave=cv.onblur=()=>hint.hidden=true;
+ cv.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();display(pointer+(e.key==='ArrowLeft'?-1:1))}}
+}
+function promptFor(p){
+ if(p.feel==='Anxious'||p.feel==='Rushed')return 'What changed on the chart since you wrote your plan?'
+ if(p.bias==='Bearish')return 'What would distinguish a bounce from a change in the downtrend?'
+ if(p.bias==='Bullish')return 'Which support would have to fail for you to reconsider your view?'
+ return 'Which completed candle would help you resolve the uncertainty?'
+}
+function choices(title,name,items,v){
+ return '<fieldset><legend>'+title+'</legend><div class="choice">'+items.map(t=>'<label><input type="radio" name="'+name+'" value="'+t+'" '+(t===v?'checked':'')+' required><span>'+t+'</span></label>').join('')+'</div></fieldset>'
+}
+function planForm(){
+ let p=getPlan()||{};
+ modal(p.key?'Review my plan':'Write my plan',`<p class="sm">${markets[asset]} · ${dateStr(when)} · ${asset?'Simulated':'Historical'}</p>
+ <form id="form">${choices('What is your view?','bias',['Bullish','Bearish','Range','Unclear'],p.bias)}
+ <label class="field">Which level matters most?<select name="level">${cur.lines.map(l=>'<option value="'+l.id+'" '+(l.id===(p.level||'WP')?'selected':'')+'>'+l.name+' · '+fmt(l.value)+'</option>').join('')}</select></label>
+ <label class="field">What do you need to see?<textarea rows="2" required name="reason" maxlength="800" placeholder="Describe the candle or retest you are waiting for.">${safe(p.reason)}</textarea></label>
+ <label class="field">What would change your view?<textarea required rows="2" name="invalid" maxlength="800" placeholder="Name a price level or a change in structure.">${safe(p.invalid)}</textarea></label>
+ ${choices('How do you feel?','feel',['Calm','Anxious','Rushed','Unsure'],p.feel)}
+ <div class="box sm" id="prompt">Waiting is a valid decision. What would make you sit this one out?</div>
+ <button type="submit" class="primary">${I('check')}Save to journal</button></form>`)
+ $('form').onchange=()=>$('prompt').textContent=promptFor(Object.fromEntries(new FormData($('form'))));
+ $('form').onsubmit=e=>{
+  e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));if(!data.reason.trim()||!data.invalid.trim()){$('prompt').textContent='Add the conditions you are watching in both fields.';return}
+  plans=[{...p,...data,key:id(),asset,when,ref:fmt(cur.lines.find(l=>l.id===data.level).value)},...plans.filter(a=>a.key!==id())];persist();closeDlg();render();toast(storage?'Plan saved in this browser':'Saved for this tab only. Export before closing.')
+ }
+}
+function pause(){
+ let p=getPlan();
+ modal('Pause & check','<p>'+markets[asset]+' · '+dateStr(when)+'</p>'+(p?'<div class="box"><strong>Your original condition</strong><p>'+safe(p.reason)+'</p><strong style="margin-top:14px">What would change your view</strong><p>'+safe(p.invalid)+'</p></div>':'<p>Take a moment to separate what the chart shows from what you are feeling.</p>')+
+ '<h3 class="sep">What changed?</h3>'+['A completed candle changed the structure','I feel uncomfortable or rushed','I am unsure'].map((q,j)=>'<button class="tick" style="width:100%" data-change="'+j+'">'+q+'</button>').join('')+
+ '<p id="reflection" class="box" hidden></p>'+(p?'<button class="primary" data-review="'+id()+'">Add reflection</button>':'<button class="primary" data-do="plan">Write my plan</button>'))
+}
+function journal(){
+ return `<div class="narrow"><div class="btw"><h1>Journal</h1><button class="outline" data-do="journal" ${plans.length?'':'disabled'}>${I('file',16)}Export notes</button></div>
+ <p class="sm" style="margin-top:8px">${storage?'Saved in this browser only. Export your notes to keep a copy.':'Browser storage is unavailable. Export your notes before you close this tab.'}</p>
+ ${plans.length?plans.map(p=>`<section class="panel"><div class="btw"><h2>${markets[p.asset]} · ${dateStr(p.when)}</h2><span class="tag">${p.bias} · ${p.feel}</span></div>
+ <p>${p.asset?'Simulated':'Historical'} · ${p.level} ${p.ref}</p><h3 class="sep">What I’m watching</h3><p>${safe(p.reason)}</p><h3 style="margin-top:16px">What would change my view</h3><p>${safe(p.invalid)}</p>
+ ${p.note?'<h3 class="sep">My reflection · '+p.process+'</h3><p>'+safe(p.note)+'</p>':''}
+ <div class="btw sep"><button class="linky" data-open="${p.key}">${I('map')}View map</button><button class="outline" data-review="${p.key}">${I('pen',16)}${p.note?'Edit':'Add'} reflection</button></div></section>`).join(''):'<div class="panel"><div class="blank">'+I('book',36)+'<h2>Your first market note</h2><p>Write down your view before the open. Later, compare your decisions with what you planned.</p><button data-do="plan" class="primary">Write my plan</button></div></div>'}</div>`
+}
+function reflect(key){
+ let p=plans.find(v=>v.key===key);modal('Review your process','<p>'+markets[p.asset]+' · '+dateStr(p.when)+'</p><div class="box"><strong>Original condition</strong>'+safe(p.reason)+'</div><form id="review">'+choices('How did the session go?','process',['Followed plan','Changed plan','Sat out'],p.process)+'<label class="field">What changed on the chart or in your thinking?<textarea name="note" rows="4" required maxlength="1600">'+safe(p.note)+'</textarea></label><button class="primary">Save reflection</button></form>');
+ $('review').onsubmit=e=>{e.preventDefault();Object.assign(p,Object.fromEntries(new FormData(e.currentTarget)));persist();closeDlg();page='journal';render()}
+}
+function playbook(){
+ return `<div class="narrow"><div class="btw"><h1>My playbook</h1><button data-do="pause" class="outline">${I('pause')}Pause & check</button></div>
+ <p style="margin-top:10px">Personal review rules for practice. No setup here has a guaranteed outcome.</p>
+ <section class="panel"><h2>Trend first</h2><p>When I see a downtrend, I check the next pullback for rejection. A bounce alone does not change my bias. I treat a countertrend move as a separate scalp idea and can skip it.</p>
+ <h3 class="sep">What would confirm a reversal?</h3><p>I look for major support with at most two distinct prior tests and two confirmations. My exact confirmations are still open. A prior visit in the level map only records a touch.</p>
+ <h3 class="sep">My chart sequence</h3><p>I start with weekly, daily and hourly structure. Before 10:30 IST I check completed five-minute candles, then one-minute detail. Later I use the 15-minute chart for direction and the five-minute chart for detail.</p>
+ <h3 class="sep">When fear shows up</h3><p>I compare the last completed candle with my written invalidation condition. A change in P&amp;L on its own does not change the chart. My risk limit still applies. Sitting out is a valid decision.</p></section>
+ <section class="panel"><h2>What I’m learning</h2><form id="memo"><label class="field">Add a rule or an observation to test<textarea name="text" rows="4" maxlength="4000" placeholder="Keep a personal note for later review.">${safe(memo)}</textarea></label><div class="btw" style="margin-top:14px"><small>Stored in this browser</small><button class="primary">Save note</button></div></form></section></div>`
+}
+function details(code){
+ let l=cur.lines.find(v=>v.id===code);
+ modal(l.name,`<p class="big" style="color:${l.color}">${fmt(l.value)}</p>${code==='CPR'?'<p>Band '+fmt(l.low)+' – '+fmt(l.high)+' · width '+fmt(l.high-l.low)+'</p>':''}
+ <p>${l.formula}</p><div class="box"><strong>Inputs · ${dateStr(cur.date)}</strong><p class="sm">High ${fmt(cur.H)} · Low ${fmt(cur.L)} · Close ${fmt(cur.C)}</p><p class="sm">Daily pivot ${fmt(cur.P)} · Weekly pivot ${fmt(cur.wp)}</p></div>
+ <h3 class="sep">${l.visits.length} previous visits in five sessions</h3><p class="sm">One visit starts when a 15-minute candle touches this price or band. Two whole candles away or a new session reset the count. This compares past prices with the current reference. It does not establish rejection, support strength or probability.</p>
+ <p class="sm">${l.visits.map(b=>dateStr(b.date,1)+' '+b.time).join(' · ')}</p><button class="primary" data-toggle="${code}">${hidden.has(code)?'Show level':'Hide level'}</button>`)
+}
+function source(){
+ modal('About this preview',`<p><b>Historical replay only.</b> The selected date is the preparation date. The latest included session is ${dateStr(cur.date)}. All chart times use IST and mark the start of the candle.</p>
+ <div class="box"><strong>NIFTY 50</strong><p>Daily and weekly pivots use the prior completed daily records from your MarketLens archive. An intraday bar can finish at a different price from the published close.</p><p class="sm">Daily close ${fmt(all[0].C)} · Final 15-minute bar ${fmt(end(all[0].frames['15m']).ohlc[3])}</p></div>
+ <div class="box"><strong>Four illustrative markets</strong><p>Bank NIFTY, gold, crude oil and Bitcoin use synthetic candles on the same demo clock. These numbers have no market meaning. Production needs a feed and a session boundary for each instrument.</p></div>
+ <p class="sm" style="margin-top:16px">The weekly level comes from completed weekly data. For the sample markets, all values including weekly inputs are fictional. The review prompts follow fixed rules. No AI service, broker connection, trade signals or orders. Journal entries stay in this browser.</p>
+ <p class="sm">NIFTY daily data from the saved NSE daily files and Yahoo Finance. Intraday bars from <a target="_blank" href="https://github.com/technovusin/nifty50-historical-data" rel="noreferrer">Technovus</a> · <a target="_blank" href="market-data-license.txt">Data license</a> · <a target="_blank" href="font-license.txt">Font license</a></p>`)
+}
+function exportFile(name,content,type){
+ let link=document.createElement('a');link.download=name;let u=URL.createObjectURL(new Blob([content],{type}));link.href=u;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)
+}
+function resetCount(){count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);offset=0}
+document.addEventListener('click',async e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const p=b.dataset,act=p.do;
+ if(p.page){page=p.page;zoom=false;focus='';render();window.scrollTo(0,0);return}
+ if(p.asset!==undefined){asset=+p.asset;cur=all[asset];focus='';let scroll=document.querySelector('.cards').scrollLeft;render();document.querySelector('.cards').scrollLeft=scroll;return}
+ if(p.tf){tf=p.tf;resetCount();setChart();if(b.closest('.contexts'))$('chartcard').scrollIntoView({block:'nearest'});return}
+ if(p.line){details(p.line);return}
+ if(p.toggle){if(hidden.has(p.toggle)){hidden.delete(p.toggle);show=true}else hidden.add(p.toggle);focus='';closeDlg();render();return}
+ if(p.review){reflect(p.review);return}
+ if(p.open){let note=plans.find(t=>t.key===p.open);when=note.when;asset=note.asset;all=db.map((_,i)=>calc(i,when));cur=all[asset];page='prep';render();window.scrollTo(0,0);return}
+ if(p.change!==undefined){$('reflection').hidden=false;$('reflection').textContent=['Which candle changed your view? Compare its close with the condition you wrote down.','Name the feeling. What evidence has changed since you wrote the plan? Keep your original risk limits in view.','It is fine to leave the decision open. Write one observation you are waiting for.'][+p.change];return}
+ if(!act)return;
+ switch(act){
+ case 'close':closeDlg();break;
+ case 'source':source();break;
+ case 'pause':pause();break;
+ case 'plan':planForm();break;
+ case 'trend':modal('Reading trend context','<p>Each row compares the latest two completed bars of that timeframe. Both extremes must rise or both must fall for a directional label. An outside bar breaks both extremes. Other combinations are mixed.</p><p>The closing price is compared with a 20-period exponential moving average. It starts at the first available close and carries across sessions. The hourly view includes the shorter final session bar. Weekly bars exclude the current week.</p><p>Choose a row to inspect that chart. The labels describe the past and do not predict direction.</p>');break;
+ case 'expand':zoom=!zoom;setChart();break;
+ case 'ema':ema=!ema;setChart();break;
+ case 'levels':show=!show;if(show&&hidden.size===7){hidden.clear();render()}else setChart();break;
+ case 'plus':count=Math.max(6,Math.floor(Math.min(cur.frames[tf].length,count)*.7));paint();break;
+ case 'minus':count=Math.min(cur.frames[tf].length,Math.ceil(count*1.35));paint();break;
+ case 'reset':resetCount();paint();break;
+ case 'custom':modal('Visible levels','<p>Choose which references to draw. Zoom out to see levels beyond the visible prices.</p><form id="choose">'+cur.lines.map(l=>'<label class="tick"><span>'+l.name+'</span><input type="checkbox" name="'+l.id+'" '+(!hidden.has(l.id)&&show?'checked':'')+'></label>').join('')+'<button type="submit" class="primary">Apply to chart</button></form>');$('choose').onsubmit=ev=>{ev.preventDefault();let form=new FormData(ev.currentTarget);hidden=new Set(cur.lines.filter(l=>!form.has(l.id)).map(l=>l.id));show=hidden.size<7;closeDlg();render()};break;
+ case 'csv':exportFile(markets[asset]+'-'+when+'-levels.csv','market,date,mode,reference,level,lower,upper,visits_5_sessions\n'+cur.lines.map(l=>[markets[asset],when,asset?'simulated':'historical',l.name,l.value.toFixed(2),l.low.toFixed(2),l.high.toFixed(2),l.visits.length].join(',')).join('\n'),'text/csv');break;
+ case 'copy':{
+  let msg=[markets[asset]+' · '+when+' · '+(asset?'Simulated':'Historical'),...cur.lines.map(l=>l.name+'  '+fmt(l.value)+(l.id==='CPR'?' ('+fmt(l.low)+' to '+fmt(l.high)+')':''))].join('\n');
+  try{await navigator.clipboard.writeText(msg);toast('Seven levels copied')}catch{modal('Copy levels','<label class="field">Select and copy<textarea id="clip" rows="10" readonly>'+safe(msg)+'</textarea></label>');$('clip').select()}break}
+ case 'journal':exportFile('MarketLens-notes.json',JSON.stringify({plans,playbookNote:memo},null,2),'application/json');break;
+ }
+});
+document.addEventListener('submit',e=>{if(e.target.id==='memo'){e.preventDefault();memo=new FormData(e.target).get('text');persist();toast(storage?'Note saved in this browser':'Saved in memory for this tab')}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom&&!$('dlg').open){zoom=false;setChart()}});
+resetCount();render();
