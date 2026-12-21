@@ -1,0 +1,23 @@
+# Single-machine setup: Postgres runs next to the app on the same host (no separate RDS).
+# Only the database is defined so far; the API and frontend services come in a later step.
+# The password has no default on purpose: put it in a .env file that is NOT committed (see .env.example).
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: marketlens
+      POSTGRES_USER: marketlens
+      POSTGRES_PASSWORD: ${MARKETLENS_DB_PASSWORD:?set MARKETLENS_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"   # reachable from this machine only
+    volumes:
+      - marketlens_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketlens -d marketlens"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  marketlens_pg:

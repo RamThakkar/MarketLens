@@ -1,6 +1,6 @@
 'use strict';
 
-const { test } = require('node:test');
+const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
@@ -61,20 +61,30 @@ test('CLI returns seven rows or fails with no partial CSV', () => {
 // Run the demo scripts as a browser would, without a live data feed or dependencies.
 const frontend = join(__dirname, '../frontend');
 const scripts = [...readFileSync(join(frontend,'index.html'),'utf8').matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-const ctx = vm.createContext({});
+// fetch() is replaced by a reader of the exported data files, exactly as the browser would load them.
+const ctx = vm.createContext({fetch: async url => {
+  if (url.startsWith('api/')) return {ok: false, status: 404}; // no API in the test; the page then falls back to the files
+  const text = readFileSync(join(frontend, url), 'utf8');
+  return {ok: true, status: 200, headers: {get: () => 'application/json'}, json: async () => JSON.parse(text)};
+}});
 for (const file of scripts) {
   const script = new vm.Script(readFileSync(join(frontend,file),'utf8'), {filename:file});
   if (file !== 'app.js') script.runInContext(ctx);
 }
-const engine = vm.runInContext('({dates, markets, calc, monday})',ctx);
+let engine;
+before(async () => {
+  await vm.runInContext('loadData()', ctx);
+  engine = vm.runInContext('({dates, markets, calc, monday})', ctx);
+});
 
-test('all 30 preparation views use only prior candles and completed weeks', () => {
-  assert.equal(engine.markets.length, 5);
+test('every preparation view use only prior candles and completed weeks', () => {
+  assert.equal(engine.markets.length, 6);
   assert.equal(engine.dates.length, 6);
+  assert.equal(engine.dates[0], '2026-12-22');
   for (const when of engine.dates) {
-    for (let asset=0; asset<5; asset++) {
+    for (let asset=0; asset<6; asset++) {
       const result = engine.calc(asset,when);
-      assert.equal(result.lines.length, 7);
+      assert.equal(result.lines.length, 9);
       assert.equal(Object.keys(result.frames).length, 6);
       assert.ok(result.date < when);
       assert.ok(result.frames['1W'].at(-1).date < engine.monday(when));
@@ -102,4 +112,18 @@ test('the weekly pivot excludes all sessions of the in-progress week', () => {
   for (const when of ['2026-12-14','2026-12-16','2026-12-18']) {
     assert.equal(round(engine.calc(0,when).wp),round(expected));
   }
+});
+
+test('22 December levels come from the 21 December official closes, and Sensex is marked provisional', () => {
+  const nifty = engine.calc(0, '2026-12-22');
+  assert.equal(nifty.date, '2026-12-21');
+  assert.equal(nifty.C, 25562.55);
+  assert.deepEqual(['PDH','R1','S1','PDL'].map(id => round(nifty.lines.find(l => l.id === id).value)), [25761.15, 25704.85, 25476.55, 25532.85]);
+  assert.equal(round(nifty.wp), 25744.88);
+  assert.deepEqual(['TC','CPR','BC'].map(id => round(nifty.lines.find(l => l.id === id).value)), [25647, 25618.85, 25590.7]);
+  assert.equal(nifty.provisional, 0);
+  const sensex = engine.calc(2, '2026-12-22');
+  assert.equal(sensex.C, 83277.82);
+  assert.equal(round(sensex.wp), 83861.85);
+  assert.equal(sensex.provisional, 2);
 });

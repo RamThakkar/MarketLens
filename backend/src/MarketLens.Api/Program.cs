@@ -1,0 +1,86 @@
+using MarketLens.AngelOne;
+using MarketLens.Api;
+using MarketLens.Core;
+using MarketLens.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var connection = builder.Configuration[Db.ConnectionEnv]
+    ?? throw new InvalidOperationException($"Set {Db.ConnectionEnv} to a Postgres connection string.");
+builder.Services.AddDbContext<MarketLensDb>(o => o.UseNpgsql(connection));
+builder.Services.AddHttpClient("morning", c => c.Timeout = TimeSpan.FromSeconds(120));
+builder.Services.AddHttpClient("angel", c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<QuoteService>();
+if (builder.Configuration["MARKETLENS_SCHEDULER"] != "off") builder.Services.AddHostedService<MorningScheduler>();
+
+var app = builder.Build();
+
+// One machine, one user: bring the schema up to date at start so a deploy needs no separate migration step.
+if (app.Configuration["MARKETLENS_AUTO_MIGRATE"] != "off")
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    await scope.ServiceProvider.GetRequiredService<MarketLensDb>().Database.MigrateAsync();
+}
+
+// The frontend is plain files. Serving them from the same origin as the API means no CORS and no second web server inside the app.
+var frontend = app.Configuration["MARKETLENS_FRONTEND_DIR"];
+if (!string.IsNullOrEmpty(frontend) && Directory.Exists(frontend))
+{
+    var files = new PhysicalFileProvider(Path.GetFullPath(frontend));
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+}
+
+var api = app.MapGroup("/api");
+
+api.MapGet("/health", async (MarketLensDb db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503));
+
+// Levels for a prep date. Returns the stored morning snapshot when there is one; otherwise computes from the stored records.
+api.MapGet("/prep", async (MarketLensDb db, string? date, CancellationToken ct) =>
+{
+    var prepDate = date is null ? DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)) : DateOnly.TryParseExact(date, "yyyy-MM-dd", out var d) ? d : (DateOnly?)null;
+    if (prepDate is null) return Results.BadRequest(new { error = "date must be yyyy-MM-dd" });
+
+    var items = new List<object>();
+    foreach (var inst in Instrument.All)
+    {
+        var snap = await PrepBuilder.LatestSnapshotAsync(db, inst.Code, prepDate.Value, ct);
+        if (snap is not null) { items.Add(new { instrument = inst.Code, source = "snapshot", prep = snap }); continue; }
+        var live = await PrepBuilder.BuildAsync(db, inst, prepDate.Value, ct);
+        items.Add(live.Payload is not null
+            ? new { instrument = inst.Code, source = "computed", prep = (object?)live.Payload, problem = (string?)null }
+            : new { instrument = inst.Code, source = "none", prep = (object?)null, problem = live.Problem });
+    }
+    return Results.Ok(new { prepDate, items });
+});
+
+// The same JSON the page reads from frontend/data when it is served as plain files.
+api.MapGet("/data/{code}", async (MarketLensDb db, string code, CancellationToken ct) =>
+{
+    var inst = Instrument.Find(code);
+    return inst is null ? Results.NotFound(new { error = "unknown instrument" })
+        : Results.Text(await FrontendExport.BuildJsonAsync(db, inst, ct), "application/json");
+});
+
+api.MapGet("/quotes", async (QuoteService quotes, CancellationToken ct) =>
+{
+    if (!quotes.Configured) return Results.Json(new { error = "Angel One is not configured on this server." }, statusCode: 503);
+    try { return Results.Ok(await quotes.GetAsync(ct)); }
+    catch (AngelOneException ex) { return Results.Json(new { error = ex.Message, transient = ex.Transient }, statusCode: 502); }
+});
+
+// Latest status of the morning job: is there a snapshot for today, and when was it made.
+api.MapGet("/morning/status", async (MarketLensDb db, CancellationToken ct) =>
+{
+    var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+    var rows = await db.PrepSnapshots.Where(s => s.PrepDate == today).GroupBy(s => s.Instrument)
+        .Select(g => new { instrument = g.Key, lastRunUtc = g.Max(s => s.CreatedUtc) }).ToListAsync(ct);
+    return Results.Ok(new { date = today, snapshots = rows });
+});
+
+app.Run();
+
+public partial class Program;

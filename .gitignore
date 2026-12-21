@@ -23,3 +23,9 @@ obj/
 .DS_Store
 .vs/
 .idea/
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate*
+infra/terraform.tfvars
+frontend/data/

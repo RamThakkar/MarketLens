@@ -1,0 +1,43 @@
+using System.Globalization;
+using MarketLens.Core;
+using Microsoft.EntityFrameworkCore;
+
+namespace MarketLens.Data;
+
+/// <summary>The JSON the page reads: daily rows (flag = DailyOrigin) and recent sessions of minute candles [index from 09:15, o, h, l, c].</summary>
+public static class FrontendExport
+{
+    public static readonly DateOnly FirstDay = new(2025, 12, 1);
+    public const int KeepSessions = 25;
+
+    public static async Task<string> BuildJsonAsync(MarketLensDb db, Instrument inst, CancellationToken ct = default)
+    {
+        static string N(decimal d) => d.ToString("0.00", CultureInfo.InvariantCulture);
+
+        var days = await DailySeries.BuildAsync(db, inst, FirstDay, ct);
+        var dayJson = days.Select(d => $"[\"{d.Record.Date:yyyy-MM-dd}\",{N(d.Record.Open)},{N(d.Record.High)},{N(d.Record.Low)},{N(d.Record.Close)},{(int)d.Origin}]");
+
+        // Only the newest ~60 calendar days of candles are read, then the last KeepSessions sessions kept.
+        var newest = await db.Candles1m.Where(x => x.Instrument == inst.Code && x.Source == Sources.TechnovusMinute)
+            .MaxAsync(x => (DateTime?)x.StartUtc, ct);
+        var minuteJson = new List<string>();
+        if (newest is not null)
+        {
+            var since = newest.Value.AddDays(-60);
+            var rows = await db.Candles1m.Where(x => x.Instrument == inst.Code && x.Source == Sources.TechnovusMinute && x.StartUtc >= since)
+                .OrderBy(x => x.StartUtc).ToListAsync(ct);
+            foreach (var g in rows.GroupBy(x => DateOnly.FromDateTime(x.StartUtc.AddHours(5.5))).OrderBy(g => g.Key).TakeLast(KeepSessions))
+            {
+                var cells = g.Select(x =>
+                {
+                    var idx = (int)(x.StartUtc.AddHours(5.5).TimeOfDay.TotalMinutes - (9 * 60 + 15));
+                    return $"[{idx},{N(x.Open)},{N(x.High)},{N(x.Low)},{N(x.Close)}]";
+                });
+                minuteJson.Add($"\"{g.Key:yyyy-MM-dd}\":[{string.Join(",", cells)}]");
+            }
+        }
+
+        return $"{{\"instrument\":\"{inst.Code}\",\"name\":\"{inst.Name}\",\"dailySource\":\"{inst.OfficialDailySource}\"," +
+               $"\"day\":[{string.Join(",", dayJson)}],\"min\":{{{string.Join(",", minuteJson)}}}}}";
+    }
+}

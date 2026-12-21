@@ -1,0 +1,60 @@
+using MarketLens.AngelOne;
+using MarketLens.Core;
+
+namespace MarketLens.Api;
+
+public sealed record QuoteDto(string Instrument, string Name, decimal? Ltp, decimal? Open, decimal? High, decimal? Low,
+    decimal? PreviousClose, decimal? ChangePercent, DateTimeOffset AsOf);
+
+/// <summary>
+/// Live prices from Angel One. Only available when the MARKETLENS_ANGEL_* variables are set. Results are cached for a few
+/// seconds so any number of open pages cost Angel One one request per interval.
+/// </summary>
+public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteService> log)
+{
+    private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(5);
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private AngelOneClient? _client;
+    private IReadOnlyList<QuoteDto>? _cache;
+    private DateTimeOffset _cachedAt;
+
+    public bool Configured
+    {
+        get
+        {
+            try { AngelOneOptions.FromEnvironment(); return true; }
+            catch (Exception) { return false; }
+        }
+    }
+
+    public async Task<IReadOnlyList<QuoteDto>> GetAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            if (_cache is not null && DateTimeOffset.UtcNow - _cachedAt < Ttl) return _cache;
+            if (_client is null)
+            {
+                var options = AngelOneOptions.FromEnvironment();
+                var http = httpFactory.CreateClient("angel");
+                _client = new AngelOneClient(http, new AngelOneSession(http, options), options);
+            }
+            var tokens = Instrument.All.GroupBy(i => i.Exchange).ToDictionary(g => g.Key, g => g.Select(i => i.AngelOneToken).ToArray());
+            var quotes = await _client.GetQuotesAsync(tokens, ct: ct);
+            var now = DateTimeOffset.UtcNow;
+            _cache = Instrument.All.Select(i =>
+            {
+                var q = quotes.FirstOrDefault(x => x.SymbolToken == i.AngelOneToken);
+                return new QuoteDto(i.Code, i.Name, q?.Ltp, q?.Open, q?.High, q?.Low, q?.PreviousClose, q?.PercentChange, now);
+            }).ToList();
+            _cachedAt = now;
+            return _cache;
+        }
+        catch (AngelOneException ex)
+        {
+            log.LogWarning("Angel One quote failed (transient: {T})", ex.Transient);   // message may be rendered to the user, never the body
+            throw;
+        }
+        finally { _gate.Release(); }
+    }
+}

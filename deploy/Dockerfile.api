@@ -1,0 +1,19 @@
+# Build context is the repository root:  docker build -f deploy/Dockerfile.api -t marketlens-api .
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+COPY backend/ backend/
+RUN dotnet publish backend/src/MarketLens.Api/MarketLens.Api.csproj -c Release -o /out /p:UseAppHost=false
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /out .
+# The page is plain files, served by the API itself. frontend/data (a local export of your archive) is left out on purpose:
+# the API serves the same JSON live from Postgres.
+COPY frontend/ /app/frontend/
+RUN rm -rf /app/frontend/data && mkdir -p /app/data/raw && chown -R app:app /app/data
+USER app
+ENV ASPNETCORE_URLS=http://+:8080 \
+    MARKETLENS_FRONTEND_DIR=/app/frontend \
+    MARKETLENS_RAW_DIR=/app/data/raw
+EXPOSE 8080
+ENTRYPOINT ["dotnet", "MarketLens.Api.dll"]

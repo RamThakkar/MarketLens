@@ -1,0 +1,50 @@
+# One machine: Postgres, the API (which also serves the page and runs the 08:45 IST job) and Caddy (HTTPS + login).
+# Secrets come from /opt/marketlens/.env, written from AWS Secrets Manager by refresh-secrets.sh. Never committed.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: marketlens
+      POSTGRES_USER: marketlens
+      POSTGRES_PASSWORD: ${MARKETLENS_DB_PASSWORD:?missing}
+    volumes:
+      - /data/postgres:/var/lib/postgresql/data     # the separate encrypted EBS volume
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U marketlens -d marketlens"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    # No ports: only the other containers on this compose network can reach Postgres.
+
+  api:
+    image: marketlens-api:latest
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      MARKETLENS_DB: Host=db;Database=marketlens;Username=marketlens;Password=${MARKETLENS_DB_PASSWORD}
+      MARKETLENS_ANGEL_API_KEY: ${MARKETLENS_ANGEL_API_KEY:-}
+      MARKETLENS_ANGEL_CLIENT_CODE: ${MARKETLENS_ANGEL_CLIENT_CODE:-}
+      MARKETLENS_ANGEL_PIN: ${MARKETLENS_ANGEL_PIN:-}
+      MARKETLENS_ANGEL_TOTP_SECRET: ${MARKETLENS_ANGEL_TOTP_SECRET:-}
+      TZ: Asia/Kolkata
+    volumes:
+      - /data/raw:/app/data/raw                      # untouched copies of every archive file downloaded
+    # No ports: Caddy is the only way in.
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["80:80", "443:443"]
+    environment:
+      MARKETLENS_DOMAIN: ${MARKETLENS_DOMAIN:?missing}
+      MARKETLENS_USER: ${MARKETLENS_USER:?missing}
+      MARKETLENS_PASSWORD_HASH: ${MARKETLENS_PASSWORD_HASH:?missing}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+
+volumes:
+  caddy_data:

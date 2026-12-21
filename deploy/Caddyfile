@@ -1,0 +1,13 @@
+# Automatic HTTPS for the domain, and one login in front of everything (the journal and playbook are personal).
+{$MARKETLENS_DOMAIN} {
+	basic_auth {
+		{$MARKETLENS_USER} {$MARKETLENS_PASSWORD_HASH}
+	}
+	encode gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		-Server
+	}
+	reverse_proxy api:8080
+}
