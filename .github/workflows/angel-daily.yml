@@ -38,7 +38,8 @@ jobs:
             "for i in NIFTY50 BANKNIFTY; do echo \"=== compare \$i $from to $to\"; $C angel-compare-daily \$i $from $to 2>&1 | grep -v libgssapi | tail -25; sleep 3; done")
           if [ "$STORE" = "true" ]; then
             lines+=("echo '=== store SENSEX daily'; $C angel-store-daily SENSEX 2023-01-02 $to 2>&1 | grep -v libgssapi | tail -10"
-              "echo '=== SENSEX levels for the next prep day'; $C levels SENSEX 2>&1 | grep -v libgssapi | tail -20")
+              "echo '=== SENSEX levels for the next prep day'; $C levels SENSEX $(TZ=Asia/Kolkata date -d tomorrow +%F) 2>&1 | grep -v libgssapi | tail -20"
+              "echo '=== rebuild the stored levels'; $C morning 2>&1 | grep -v libgssapi | tail -15")
           fi
           cmds=$(printf '%s\n' "${lines[@]}" | jq -R . | jq -cs '{executionTimeout: ["1500"], commands: .}')
           id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "angel daily" --parameters "$cmds" --query Command.CommandId --output text)
