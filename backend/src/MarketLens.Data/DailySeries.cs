@@ -24,9 +24,14 @@ public static class DailySeries
     /// </summary>
     public static async Task<List<SeriesDay>> BuildAsync(MarketLensDb db, Instrument inst, DateOnly from, CancellationToken ct = default)
     {
-        var official = (await db.DailyBars
-                .Where(d => d.Instrument == inst.Code && d.Source == inst.OfficialDailySource && d.Status == DailyStatus.Final && d.TradingDate >= from)
-                .OrderBy(d => d.TradingDate).ToListAsync(ct))
+        // Official source first. For an instrument NSE does not publish (Sensex), Angel One's daily candle fills the days that have no typed-in record.
+        var sources = inst.NseIndexName is null ? new[] { inst.OfficialDailySource, Sources.AngelOneDaily } : new[] { inst.OfficialDailySource };
+        var dailyRows = await db.DailyBars
+            .Where(d => d.Instrument == inst.Code && sources.Contains(d.Source) && d.Status == DailyStatus.Final && d.TradingDate >= from)
+            .ToListAsync(ct);
+        var official = dailyRows.GroupBy(d => d.TradingDate)
+            .Select(g => g.OrderBy(d => Array.IndexOf(sources, d.Source)).First())
+            .OrderBy(d => d.TradingDate)
             .ToDictionary(d => d.TradingDate, d => new DailyRecord(d.TradingDate, d.Open, d.High, d.Low, d.Close));
 
         var fromUtc = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), CandleValidator.IstOffset).UtcDateTime;

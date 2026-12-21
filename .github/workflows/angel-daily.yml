@@ -1,0 +1,50 @@
+name: Angel One daily candles
+
+# 1) Compares Angel One daily candles with NSE's official records for NIFTY 50 and Bank NIFTY (writes nothing).
+# 2) Stores Angel One daily candles for Sensex as ANGELONE_DAILY, which Sensex uses where no typed-in record exists.
+on:
+  workflow_dispatch:
+    inputs:
+      store_sensex:
+        description: "Store Sensex daily candles (true/false)"
+        default: "true"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Run on the server
+        env:
+          STORE: ${{ inputs.store_sensex }}
+        run: |
+          instance=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=marketlens-server" "Name=instance-state-name,Values=running" --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          [ "$instance" != "None" ] || { echo "::error::No running marketlens-server."; exit 1; }
+          from=$(TZ=Asia/Kolkata date -d "180 days ago" +%F); to=$(TZ=Asia/Kolkata date -d "yesterday" +%F)
+          C='docker compose exec -T api dotnet cli/MarketLens.Cli.dll'
+          lines=("cd /opt/marketlens"
+            "for i in NIFTY50 BANKNIFTY; do echo \"=== compare \$i $from to $to\"; $C angel-compare-daily \$i $from $to 2>&1 | grep -v libgssapi | tail -25; sleep 3; done")
+          if [ "$STORE" = "true" ]; then
+            lines+=("echo '=== store SENSEX daily'; $C angel-store-daily SENSEX 2023-01-02 $to 2>&1 | grep -v libgssapi | tail -10"
+              "echo '=== SENSEX levels for the next prep day'; $C levels SENSEX 2>&1 | grep -v libgssapi | tail -20")
+          fi
+          cmds=$(printf '%s\n' "${lines[@]}" | jq -R . | jq -cs '{executionTimeout: ["1500"], commands: .}')
+          id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "angel daily" --parameters "$cmds" --query Command.CommandId --output text)
+          for _ in $(seq 1 170); do
+            s=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query Status --output text 2>/dev/null || echo Pending)
+            case "$s" in Pending|InProgress|Delayed) sleep 10 ;; *) break ;; esac
+          done
+          echo "status: $s"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query '[StandardOutputContent, StandardErrorContent]' --output text

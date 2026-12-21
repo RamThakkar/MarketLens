@@ -15,6 +15,8 @@ public static class Sources
     public const string BseManual = "BSE_MANUAL";
     /// <summary>Candles fetched from Angel One. A separate source, so they never overwrite or mix with the archive.</summary>
     public const string AngelOneMinute = "ANGELONE_1MIN";
+    /// <summary>Daily candles from Angel One. Used as the official daily record only for instruments NSE does not publish (Sensex).</summary>
+    public const string AngelOneDaily = "ANGELONE_DAILY";
 }
 
 /// <summary>Loads validated candles. Re-running the same file is a no-op; existing rows are never modified.</summary>

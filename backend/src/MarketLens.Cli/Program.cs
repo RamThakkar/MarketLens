@@ -104,6 +104,31 @@ try
             return ReportFailures(outcome.Failed);
         }
 
+        // Stores Angel One DAILY candles as FINAL records under ANGELONE_DAILY. Today is never stored (its candle may still be forming).
+        case "angel-store-daily" when args.Length == 4:
+        {
+            var inst = GetInstrument(args[1]);
+            var from = ParseDate(args[2]);
+            var to = ParseDate(args[3]);
+            var yesterday = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5)).AddDays(-1);
+            if (to > yesterday) to = yesterday;
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var (client, _) = MakeAngel(http);
+            var outcome = await new AngelHistoryFetcher(client).FetchAsync(inst.Exchange, inst.AngelOneToken, AngelInterval.OneDay,
+                from.ToDateTime(TimeOnly.MinValue), to.ToDateTime(new TimeOnly(23, 59)));
+            await using var db = Db.Create();
+            var store = new DailyStore(db);
+            int saved = 0, existing = 0, bad = 0;
+            foreach (var c in outcome.Candles)
+            {
+                var date = DateOnly.FromDateTime(CandleValidator.ToIst(c.Start).DateTime);
+                if (c.Low > c.High || c.Close < c.Low || c.Close > c.High || c.Open < c.Low || c.Open > c.High || c.Low <= 0) { bad++; continue; }
+                if (await store.SaveFinalAsync(inst.Code, new DailyRecord(date, c.Open, c.High, c.Low, c.Close), Sources.AngelOneDaily)) saved++; else existing++;
+            }
+            Console.WriteLine($"{inst.Name}: fetched {outcome.Candles.Count} daily candles; saved {saved}, already stored {existing}, invalid {bad}.");
+            return ReportFailures(outcome.Failed);
+        }
+
         // Prints (and stores nothing) the 1-minute candles Angel One returns around the close of one day, including any after 15:29.
         case "angel-peek" when args.Length == 3:
         {
@@ -307,7 +332,8 @@ static int Usage()
           angel-login                              check the Angel One credentials (MARKETLENS_ANGEL_API_KEY, _CLIENT_CODE, _PIN, _TOTP_SECRET)
           angel-quote [<INSTR> ...]                live quotes incl. previous close (prints only)
           angel-candles <INSTR> <from> <to>        fetch 1-minute candles, store as ANGELONE_1MIN
-          angel-compare-daily <INSTR> <from> <to>  compare Angel One daily candles with the official records (writes nothing)
+          angel-store-daily <INSTR> <from> <to>    store Angel One daily candles as ANGELONE_DAILY (Sensex's official source)
+        angel-compare-daily <INSTR> <from> <to>  compare Angel One daily candles with the official records (writes nothing)
           add-daily <INSTR> <date> <open> <high> <low> <close>
                                                    enter an official daily record by hand (cross-checked against minute data)
           levels <INSTR> <prep-date>               morning levels from stored FINAL official records
