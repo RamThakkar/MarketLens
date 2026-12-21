@@ -49,7 +49,7 @@ api.MapGet("/prep", async (MarketLensDb db, string? date, CancellationToken ct) 
     {
         var snap = await PrepBuilder.LatestSnapshotAsync(db, inst.Code, prepDate.Value, ct);
         if (snap is not null) { items.Add(new { instrument = inst.Code, source = "snapshot", prep = snap }); continue; }
-        var live = await PrepBuilder.BuildAsync(db, inst, prepDate.Value, ct);
+        var live = await PrepBuilder.BuildAsync(db, inst, prepDate.Value, ct: ct);
         items.Add(live.Payload is not null
             ? new { instrument = inst.Code, source = "computed", prep = (object?)live.Payload, problem = (string?)null }
             : new { instrument = inst.Code, source = "none", prep = (object?)null, problem = live.Problem });
@@ -58,11 +58,26 @@ api.MapGet("/prep", async (MarketLensDb db, string? date, CancellationToken ct) 
 });
 
 // The same JSON the page reads from frontend/data when it is served as plain files.
-api.MapGet("/data/{code}", async (MarketLensDb db, string code, CancellationToken ct) =>
+api.MapGet("/data/{code}", async (MarketLensDb db, string code, string? before, CancellationToken ct) =>
 {
     var inst = Instrument.Find(code);
-    return inst is null ? Results.NotFound(new { error = "unknown instrument" })
-        : Results.Text(await FrontendExport.BuildJsonAsync(db, inst, ct), "application/json");
+    if (inst is null) return Results.NotFound(new { error = "unknown instrument" });
+    DateOnly? cutoff = null;
+    if (before is not null)
+    {
+        if (!DateOnly.TryParseExact(before, "yyyy-MM-dd", out var b)) return Results.BadRequest(new { error = "before must be yyyy-MM-dd" });
+        cutoff = b;
+    }
+    return Results.Text(await FrontendExport.BuildJsonAsync(db, inst, cutoff, ct), "application/json");
+});
+
+// First and last day with an official NIFTY 50 daily record: the range the date picker can offer.
+api.MapGet("/range", async (MarketLensDb db, CancellationToken ct) =>
+{
+    var q = db.DailyBars.Where(d => d.Instrument == "NIFTY50" && d.Source == Sources.NseIndexClose);
+    var first = await q.MinAsync(d => (DateOnly?)d.TradingDate, ct);
+    var last = await q.MaxAsync(d => (DateOnly?)d.TradingDate, ct);
+    return Results.Ok(new { first, last });
 });
 
 api.MapGet("/quotes", async (QuoteService quotes, CancellationToken ct) =>

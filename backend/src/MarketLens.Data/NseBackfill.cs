@@ -1,4 +1,5 @@
 using MarketLens.Core;
+using Microsoft.EntityFrameworkCore;
 
 namespace MarketLens.Data;
 
@@ -17,9 +18,15 @@ public static class NseBackfill
         var store = new DailyStore(db);
         var client = new NseCloseClient(http);
         int saved = 0, existing = 0, none = 0, failed = 0;
+        // A restarted load must not download thousands of files it already has: skip a day once every NSE instrument has it.
+        var codes = targets.Select(t => t.Code).ToList();
+        var have = (await db.DailyBars.Where(b => b.Source == Sources.NseIndexClose && b.TradingDate >= from && b.TradingDate <= to && codes.Contains(b.Instrument))
+                .Select(b => new { b.TradingDate, b.Instrument }).ToListAsync(ct))
+            .GroupBy(b => b.TradingDate).Where(g => g.Select(x => x.Instrument).Distinct().Count() == codes.Count).Select(g => g.Key).ToHashSet();
         for (var d = from; d <= to; d = d.AddDays(1))
         {
             if (to > from && d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) continue;
+            if (to > from && have.Contains(d)) { existing += targets.Count; continue; }
             var file = await client.FetchFileAsync(d, ct);
             foreach (var inst in targets)
             {

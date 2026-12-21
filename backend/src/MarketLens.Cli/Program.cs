@@ -181,7 +181,7 @@ try
             foreach (var inst in Instrument.All)
             {
                 var file = Path.Combine(args[1], inst.Code + ".json");
-                await File.WriteAllTextAsync(file, await FrontendExport.BuildJsonAsync(db, inst));
+                await File.WriteAllTextAsync(file, await FrontendExport.BuildJsonAsync(db, inst, null));
                 Console.WriteLine($"{inst.Code} -> {file}");
             }
             return 0;

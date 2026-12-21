@@ -20,18 +20,23 @@ function mock(i,base){
  }return {day,min,flags:{}}
 }
 // Served by the API when it is running; falls back to the exported files so the page also works from any static host.
-async function fetchData(f){
- for(const url of ['api/data/'+f,'data/'+f+'.json']){
+async function fetchData(f,before){
+ for(const url of before?['api/data/'+f+'?before='+before]:['api/data/'+f,'data/'+f+'.json']){
   try{const r=await fetch(url,{cache:'no-store'});if(r.ok&&(r.headers.get('content-type')||'').includes('json'))return r.json()}catch{}
  }
  throw new Error(f+': no data from the API or from data/'+f+'.json')
 }
-async function loadData(){
- const real_=await Promise.all(FILES.map(f=>fetchData(f)));
+let range=null,loadedBefore='';
+async function loadData(before){
+ const real_=await Promise.all(FILES.map(f=>fetchData(f,before)));
+ loadedBefore=before||'';
  db=[...real_,...[3,4,5].map(i=>mock(i,real_[0]))];
- const last=end(real_[0].day)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
- // The next weekday is the prep date for the coming session. NSE holidays are not modelled yet.
- dates=[nx.toISOString().slice(0,10),...real_[0].day.slice(-5).map(d=>d[0]).reverse()];
+ if(!before){
+  const last=end(real_[0].day)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
+  // The next weekday is the prep date for the coming session. NSE holidays are not modelled yet.
+  dates=[nx.toISOString().slice(0,10),...real_[0].day.slice(-5).map(d=>d[0]).reverse()];
+ }
+ if(!range)try{const r=await fetch('api/range',{cache:'no-store'});if(r.ok){const j=await r.json();if(j.first)range=j}}catch{}
 }
 function calc(asset,when){
  let data=db[asset],days=data.day.filter(d=>d[0]<when),date=end(days)[0],day=days.map(d=>({date:d[0],ohlc:d.slice(1,5),time:'',flag:d[5]||0}));

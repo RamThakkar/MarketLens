@@ -37,12 +37,25 @@ function levelsPage(){
  const cols=[0,1,2].map(i=>{const a=all[i];return `<section class="panel pad lv"><div class="btw"><h2>${markets[i]}</h2><span class="badge">${a.provisional?'Provisional':'Official'}</span></div>
  <p class="sm">Previous session ${dateStr(a.date,1)} · close ${fmt(a.C)}</p>
  <table class="lvt"><thead><tr><th>Level</th><th>Price</th></tr></thead><tbody>${a.lines.map(l=>'<tr><td><i class="lmark" style="--t:'+l.color+'"></i>'+l.name+'</td><td class="num">'+fmt(l.value)+'</td></tr>').join('')}</tbody></table></section>`}).join('');
- return `<div class="btw heading"><h1>Levels only</h1><div class="actions"><label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${dates.map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="outline" data-do="copyall">${I('copy',16)}Copy all</button></div></div>
+ return `<div class="btw heading"><h1>Levels only</h1><div class="actions">${range?'<input type="date" id="pick" class="datepick" aria-label="Any past date" min="'+range.first+'" max="'+dates[0]+'" value="'+when+'">':''}<label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${[...new Set([...dates,when])].map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="outline" data-do="copyall">${I('copy',16)}Copy all</button></div></div>
  <p class="sm" style="margin:6px 0 16px">Highest price first, as you would draw them. No chart. Sensex stays provisional until its daily records come from an official source.</p><div class="lvgrid">${cols}</div>`
+}
+// Any prep date: recent days come from the data already loaded; older ones are fetched from the API and rebuilt as they were that morning.
+async function setWhen(v){
+ if(!v||v===when)return;
+ try{
+  if(dates.includes(v)){if(loadedBefore)await loadData()}
+  else await loadData(v)
+ }catch{toast('No data for that date');render();return}
+ when=v;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0;render()
+}
+function wireDates(){
+ $('date').onchange=e=>setWhen(e.target.value);
+ const p=$('pick');if(p)p.onchange=e=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(e.target.value))return;setWhen(e.target.value)}
 }
 function showPrep(){
  const plan=getPlan();
- return `<div class="btw heading"><h1>Morning prep</h1><div class="actions"><label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${dates.map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${range?'<input type="date" id="pick" class="datepick" aria-label="Any past date" min="'+range.first+'" max="'+dates[0]+'" value="'+when+'">':''}<label class="date flex">${I('calendar',17)}${dateStr(when)}${I('down',16)}<select id="date" aria-label="Prep date">${[...new Set([...dates,when])].map(v=>'<option '+(v===when?'selected':'')+' value="'+v+'">'+dateStr(v)+'</option>').join('')}</select></label><button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
  <div class="cards">${all.map(card).join('')}</div>
  ${!real(asset)?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}
  <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p></div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
@@ -58,12 +71,12 @@ function render(){
  if(observer)observer.disconnect();document.body.style.overflow='';
  $('nav').innerHTML=[['prep','map','Level map'],['levels','sliders','Levels only'],['journal','book','Journal'],['rules','rules','Playbook']].map(([v,k,title])=>'<button class="'+(v===page?'sel':'')+'" data-page="'+v+'">'+I(k,18)+title+'</button>').join('');
  $('app').innerHTML=page==='prep'?showPrep():page==='levels'?levelsPage():page==='journal'?journal():playbook();
- if(page==='levels')$('date').onchange=e=>{when=e.target.value;all=db.map((_,i)=>calc(i,when));cur=all[asset];render()};
+ if(page==='levels')wireDates();
  if(page==='prep'){
   observer=new ResizeObserver(()=>paint());observer.observe($('view'));setChart();
   $('levels').onpointerover=e=>{let b=e.target.closest('[data-line]');if(b&&b.dataset.line!==focus){focus=b.dataset.line;paint()}};
   $('levels').onpointerleave=()=>{focus='';paint()};
-  $('date').onchange=e=>{when=e.target.value;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0;render()};
+  wireDates();
  }
 }
 function setChart(){

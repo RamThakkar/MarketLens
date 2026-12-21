@@ -10,20 +10,29 @@ public class SchedulerTests
     private static DateTime Ist(int y, int mo, int d, int h, int mi) => new DateTime(y, mo, d, h, mi, 0, DateTimeKind.Utc).AddHours(-5.5);
 
     [Theory]
-    [InlineData(8, 44, false)]   // before 08:45 IST
-    [InlineData(8, 45, true)]
-    [InlineData(9, 10, true)]
-    [InlineData(9, 11, false)]   // gave up
-    public void Runs_only_between_0845_and_0910_ist(int h, int m, bool expected)
-        => Assert.Equal(expected, MorningScheduler.ShouldRun(Ist(2026, 12, 22, h, m), DateTime.MinValue, alreadyDone: false));
+    [InlineData(8, 44, null)]            // before the morning window
+    [InlineData(8, 45, "2026-12-22")]    // morning: levels for today
+    [InlineData(9, 10, "2026-12-22")]
+    [InlineData(9, 11, null)]
+    [InlineData(17, 29, null)]
+    [InlineData(17, 30, "2026-12-23")]   // evening: levels for the next trading day
+    [InlineData(20, 0, "2026-12-23")]
+    [InlineData(20, 1, null)]
+    public void Prep_date_depends_on_the_time_window(int h, int m, string? expected)
+        => Assert.Equal(expected is null ? null : DateOnly.Parse(expected), MorningScheduler.PrepDateFor(Ist(2026, 12, 22, h, m)));
+
+    [Fact]
+    public void Friday_evening_prepares_monday()
+        => Assert.Equal(new DateOnly(2026, 12, 28), MorningScheduler.PrepDateFor(Ist(2026, 12, 25, 18, 0)));
 
     [Fact]
     public void Does_not_run_on_weekends_when_done_or_before_the_retry_time()
     {
         Assert.False(MorningScheduler.ShouldRun(Ist(2026, 12, 19, 8, 50), DateTime.MinValue, false));   // Saturday
-        Assert.False(MorningScheduler.ShouldRun(Ist(2026, 12, 22, 8, 50), DateTime.MinValue, true));    // already done today
+        Assert.False(MorningScheduler.ShouldRun(Ist(2026, 12, 22, 8, 50), DateTime.MinValue, true));    // already done
         var now = Ist(2026, 12, 22, 8, 50);
         Assert.False(MorningScheduler.ShouldRun(now, now.AddMinutes(10), false));                       // retry not due yet
+        Assert.True(MorningScheduler.ShouldRun(now, now, false));
     }
 }
 
@@ -91,6 +100,33 @@ public class PrepJobTests : IAsyncLifetime
         var prep = await PrepBuilder.BuildAsync(_db!, Instrument.Nifty50, new DateOnly(2026, 12, 29));
         Assert.Null(prep.Payload);
         Assert.Contains("not up to date", prep.Problem);
+    }
+
+    [SkippableFact]
+    public async Task The_automatic_job_refuses_levels_from_an_older_day_than_the_one_before()
+    {
+        Skip.If(_db is null, "MARKETLENS_TEST_DB not set");
+        await SeedNiftyAsync();   // newest record: Mon 21 Dec
+        // Wed 23 Dec prep needs Tue 22 Dec's close. Lenient mode would quietly use 21 Dec; strict mode must refuse.
+        var lenient = await PrepBuilder.BuildAsync(_db!, Instrument.Nifty50, new DateOnly(2026, 12, 23));
+        Assert.NotNull(lenient.Payload);
+        var strict = await PrepBuilder.BuildAsync(_db!, Instrument.Nifty50, new DateOnly(2026, 12, 23), strict: true);
+        Assert.Null(strict.Payload);
+        Assert.Contains("not published yet", strict.Problem);
+        // Tue 22 Dec prep (previous session = Mon 21 Dec) is fine in strict mode.
+        Assert.NotNull((await PrepBuilder.BuildAsync(_db!, Instrument.Nifty50, new DateOnly(2026, 12, 22), strict: true)).Payload);
+    }
+
+    [SkippableFact]
+    public async Task Export_for_a_past_date_contains_only_earlier_days()
+    {
+        Skip.If(_db is null, "MARKETLENS_TEST_DB not set");
+        await SeedNiftyAsync();
+        var json = await FrontendExport.BuildJsonAsync(_db!, Instrument.Nifty50, new DateOnly(2026, 12, 17));
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        var dates = doc.RootElement.GetProperty("day").EnumerateArray().Select(d => d[0].GetString()!).ToList();
+        Assert.Equal("2026-12-16", dates[^1]);          // nothing on or after the requested date
+        Assert.DoesNotContain("2026-12-21", dates);
     }
 
     [SkippableFact]

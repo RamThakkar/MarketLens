@@ -22,7 +22,15 @@ public static class PrepBuilder
     /// <summary>The previous session may be at most this many days before the prep date (a long weekend plus a holiday).</summary>
     public const int MaxStaleDays = 5;
 
-    public static async Task<InstrumentPrep> BuildAsync(MarketLensDb db, Instrument inst, DateOnly prepDate, CancellationToken ct = default)
+    public static DateOnly PreviousWeekday(DateOnly d)
+    {
+        do d = d.AddDays(-1); while (d.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday);
+        return d;
+    }
+
+    /// <param name="strict">true (used by the automatic job): the previous session must be the last weekday before the prep
+    /// date. If NSE has not published yet, or it was a holiday, no levels are made rather than levels from an older day.</param>
+    public static async Task<InstrumentPrep> BuildAsync(MarketLensDb db, Instrument inst, DateOnly prepDate, bool strict = false, CancellationToken ct = default)
     {
         var series = await DailySeries.BuildAsync(db, inst, prepDate.AddDays(-28), ct);
         try
@@ -30,6 +38,9 @@ public static class PrepBuilder
             var (prev, week, lv) = PrepLevelService.Build(series.Select(s => s.Record), prepDate);
             if (prepDate.DayNumber - prev.Date.DayNumber > MaxStaleDays)
                 return new(inst.Code, null, $"The newest daily record is {prev.Date:yyyy-MM-dd}, too old for {prepDate:yyyy-MM-dd}. Data is not up to date; no levels were made.");
+
+            if (strict && prev.Date < PreviousWeekday(prepDate))
+                return new(inst.Code, null, $"The newest daily record is {prev.Date:yyyy-MM-dd} but {PreviousWeekday(prepDate):yyyy-MM-dd} is expected. Its official close is not published yet (or it was a holiday). No levels were made.");
 
             // Provisional if the previous session or any day of the week it used is not an official record.
             var monday = PrepLevelService.MondayOf(prepDate);
@@ -122,7 +133,7 @@ public static class MorningJob
         var results = new List<InstrumentPrep>();
         foreach (var inst in Instrument.All)
         {
-            var prep = await PrepBuilder.BuildAsync(db, inst, prepDate, ct);
+            var prep = await PrepBuilder.BuildAsync(db, inst, prepDate, strict: true, ct: ct);
             if (prep.Payload is not null) await PrepBuilder.SaveSnapshotAsync(db, prep.Payload, ct);
             results.Add(prep);
         }
