@@ -15,18 +15,43 @@ provider "aws" {
 }
 
 data "aws_caller_identity" "me" {}
-data "aws_vpc" "default" { default = true }
-data "aws_subnets" "default" {
-  filter {
-    name   = "vpc-id"
-    values = [data.aws_vpc.default.id]
-  }
-}
 data "aws_ssm_parameter" "al2023" { name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64" }
 
 locals {
   prefix = "marketlens"
-  subnet = sort(data.aws_subnets.default.ids)[0]
+}
+
+data "aws_availability_zones" "available" { state = "available" }
+
+# Its own small public network, so nothing depends on a default VPC existing in the account.
+resource "aws_vpc" "this" {
+  cidr_block           = "10.40.0.0/24"
+  enable_dns_support   = true
+  enable_dns_hostnames = true
+  tags                 = { Name = local.prefix }
+}
+resource "aws_internet_gateway" "this" {
+  vpc_id = aws_vpc.this.id
+  tags   = { Name = local.prefix }
+}
+resource "aws_subnet" "public" {
+  vpc_id                  = aws_vpc.this.id
+  cidr_block              = "10.40.0.0/25"
+  availability_zone       = data.aws_availability_zones.available.names[0]
+  map_public_ip_on_launch = true
+  tags                    = { Name = "${local.prefix}-public" }
+}
+resource "aws_route_table" "public" {
+  vpc_id = aws_vpc.this.id
+  route {
+    cidr_block = "0.0.0.0/0"
+    gateway_id = aws_internet_gateway.this.id
+  }
+  tags = { Name = "${local.prefix}-public" }
+}
+resource "aws_route_table_association" "public" {
+  subnet_id      = aws_subnet.public.id
+  route_table_id = aws_route_table.public.id
 }
 
 resource "aws_kms_key" "this" {
@@ -140,7 +165,7 @@ resource "aws_iam_instance_profile" "server" {
 resource "aws_security_group" "server" {
   name        = "${local.prefix}-server"
   description = "MarketLens: HTTP/HTTPS only"
-  vpc_id      = data.aws_vpc.default.id
+  vpc_id      = aws_vpc.this.id
 
   ingress {
     description = "HTTP (redirects to HTTPS, and the certificate challenge)"
@@ -168,7 +193,7 @@ resource "aws_security_group" "server" {
 resource "aws_instance" "server" {
   ami                    = data.aws_ssm_parameter.al2023.value
   instance_type          = var.instance_type
-  subnet_id              = local.subnet
+  subnet_id              = aws_subnet.public.id
   vpc_security_group_ids = [aws_security_group.server.id]
   iam_instance_profile   = aws_iam_instance_profile.server.name
   user_data              = templatefile("${path.module}/../deploy/cloud-init.sh", { backup_bucket = aws_s3_bucket.backup.bucket })
@@ -224,7 +249,7 @@ resource "aws_iam_role_policy_attachment" "dlm" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole"
 }
 resource "aws_dlm_lifecycle_policy" "daily" {
-  description        = "MarketLens data disk, daily"
+  description        = "MarketLens data disk daily"
   execution_role_arn = aws_iam_role.dlm.arn
   state              = "ENABLED"
   policy_details {
