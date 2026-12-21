@@ -44,6 +44,8 @@ function dateControls(){
  const min=range?range.first:(db[0]?db[0].day[0][0]:''),max=dates[0]||'';
  return '<label class="date flex">'+I('calendar',17)+'<input type="date" id="pick" aria-label="Prep date" min="'+min+'" max="'+max+'" value="'+when+'"></label><button type="button" class="goBtn" id="go" data-do="go">Go</button>'
 }
+// A prep date after the last stored session has no candles of its own: show the levels alone on an empty chart
+function autoCandles(){candles=!(db[0]&&db[0].day.length&&when>end(db[0].day)[0])}
 function busy(on){const l=$('loader');if(l)l.hidden=!on;const g=$('go');if(g){g.disabled=on;g.textContent=on?'Loading…':'Go'}document.body.classList.toggle('loading',on)}
 // Any prep date: recent days come from the data already loaded; older ones are fetched from the API and rebuilt as they were that morning.
 async function setWhen(v){
@@ -54,7 +56,7 @@ async function setWhen(v){
  try{
   if(v>=(dates[dates.length-1]||'9')&&dates.includes(v)){if(loadedBefore)await loadData()}
   else await loadData(v)
-  when=v;all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0
+  when=v;autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0
  }catch{toast('No data for that date')}
  render();busy(false)
 }
@@ -240,7 +242,7 @@ document.addEventListener('click',async e=>{
  if(p.line){details(p.line);return}
  if(p.toggle){if(hidden.has(p.toggle)){hidden.delete(p.toggle);show=true}else hidden.add(p.toggle);focus='';closeDlg();render();return}
  if(p.review){reflect(p.review);return}
- if(p.open){let note=plans.find(t=>t.key===p.open);when=note.when;asset=note.asset;all=db.map((_,i)=>calc(i,when));cur=all[asset];page='prep';render();window.scrollTo(0,0);return}
+ if(p.open){let note=plans.find(t=>t.key===p.open);when=note.when;asset=note.asset;autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[asset];page='prep';render();window.scrollTo(0,0);return}
  if(p.change!==undefined){$('reflection').hidden=false;$('reflection').textContent=['Which candle changed your view? Compare its close with the condition you wrote down.','Name the feeling. What evidence has changed since you wrote the plan? Keep your original risk limits in view.','It is fine to leave the decision open. Write one observation you are waiting for.'][+p.change];return}
  if(!act)return;
  switch(act){
@@ -270,7 +272,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',e=>{if(e.target.id==='memo'){e.preventDefault();memo=new FormData(e.target).get('text');persist();toast(storage?'Note saved in this browser':'Saved in memory for this tab')}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom&&!$('dlg').open){zoom=false;setChart()}});
-busy(true);loadData().then(()=>{busy(false);when=dates[0];all=db.map((_,i)=>calc(i,when));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
+busy(true);loadData().then(()=>{busy(false);when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
  .catch(err=>{busy(false);$('app').innerHTML='<div class="panel pad"><h2>Data files not found</h2><p>'+safe(err.message)+'</p><p class="sm">Generate them with <code>export-frontend frontend/data</code> and serve this folder over HTTP.</p></div>'});
 
 // Live prices exist only when the server has Angel One set up. Any failure just leaves the archive values in place.
