@@ -15,7 +15,7 @@ aws ssm send-command --instance-ids "$INSTANCE" --document-name AWS-RunShellScri
     'set -euo pipefail',
     'mkdir -p /opt/marketlens/src && cd /opt/marketlens/src && rm -rf ./*',
     'aws s3 cp s3://$BUCKET/releases/$TAR - | tar -xz',
-    'cp deploy/docker-compose.yml deploy/Caddyfile deploy/backup.sh deploy/refresh-secrets.sh /opt/marketlens/ && chmod +x /opt/marketlens/*.sh',
+    'cp deploy/docker-compose.yml deploy/Caddyfile deploy/backup.sh deploy/refresh-secrets.sh deploy/load-archive.sh /opt/marketlens/ && chmod +x /opt/marketlens/*.sh',
     '/opt/marketlens/refresh-secrets.sh marketlens/app',
     'docker build -f deploy/Dockerfile.api -t marketlens-api:latest .',
     'cd /opt/marketlens && docker compose up -d --remove-orphans',

@@ -3,6 +3,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY backend/ backend/
 RUN dotnet publish backend/src/MarketLens.Api/MarketLens.Api.csproj -c Release -o /out /p:UseAppHost=false
+# The command-line tool ships in the same image (used once to load the archive on the server).
+RUN dotnet publish backend/src/MarketLens.Cli/MarketLens.Cli.csproj -c Release -o /out/cli /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app

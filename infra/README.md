@@ -24,8 +24,7 @@ terraform init && terraform apply
    - `MARKETLENS_ANGEL_*`: leave empty until you are ready; the page then simply shows archive values.
 3. From the repository root, with AWS credentials on your computer:
    `deploy/deploy.sh <instance_id> <backup_bucket>` (both are Terraform outputs). It uploads the code, and the server builds and starts it.
-4. Load the archive once, from the server (SSM Session Manager), inside the api container or from your computer pointing at the server. Easiest is to restore a dump of your local database:
-   `pg_dump` locally, copy to the bucket, `pg_restore` on the server.
+4. Load the archive once. On the server (SSM Session Manager) run `sudo /opt/marketlens/load-archive.sh`. It rebuilds the database from the public sources (Technovus minute archives and NSE official closes) in the background, about 30 to 60 minutes, then adds your two typed-in Sensex values and runs the morning job. Follow it with `tail -f /var/log/marketlens-load.log`. Nothing has to be copied from another machine.
 5. Open the domain, sign in, check that the header says "Archive · to <yesterday>".
 
 ## Rules this setup keeps
