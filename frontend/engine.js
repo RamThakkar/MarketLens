@@ -32,9 +32,11 @@ async function loadData(before){
  loadedBefore=before||'';for(const k in levelCache)delete levelCache[k];
  db=[...real_,...[3,4,5].map(i=>mock(i,real_[0]))];
  if(!before){
-  const last=end(real_[0].day)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
-  // The next weekday is the prep date for the coming session. NSE holidays are not modelled yet.
-  dates=[nx.toISOString().slice(0,10),...real_[0].day.slice(-5).map(d=>d[0]).reverse()];
+  // The prep date is the next weekday after the last day with an OFFICIAL record. While today's session runs (or before
+  // NSE publishes its close) that is still today, so today's candles can build live under today's levels.
+  const official=real_[0].day.filter(d=>!d[5]),last=end(official)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
+  // NSE holidays are not modelled yet.
+  dates=[nx.toISOString().slice(0,10),...official.slice(-5).map(d=>d[0]).reverse()];
  }
  if(!range)try{const r=await fetch('api/range',{cache:'no-store'});if(r.ok){const j=await r.json();if(j.first)range=j}}catch{}
 }

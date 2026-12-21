@@ -27,20 +27,34 @@ public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteSe
         }
     }
 
+    /// <summary>The one shared Angel One client (one login for quotes and for the live candle sync).</summary>
+    public async Task<AngelOneClient> ClientAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try { return EnsureClient(); }
+        finally { _gate.Release(); }
+    }
+
+    private AngelOneClient EnsureClient()
+    {
+        if (_client is null)
+        {
+            var options = AngelOneOptions.FromEnvironment();
+            var http = httpFactory.CreateClient("angel");
+            _client = new AngelOneClient(http, new AngelOneSession(http, options), options);
+        }
+        return _client;
+    }
+
     public async Task<IReadOnlyList<QuoteDto>> GetAsync(CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
             if (_cache is not null && DateTimeOffset.UtcNow - _cachedAt < Ttl) return _cache;
-            if (_client is null)
-            {
-                var options = AngelOneOptions.FromEnvironment();
-                var http = httpFactory.CreateClient("angel");
-                _client = new AngelOneClient(http, new AngelOneSession(http, options), options);
-            }
+            EnsureClient();
             var tokens = Instrument.All.GroupBy(i => i.Exchange).ToDictionary(g => g.Key, g => g.Select(i => i.AngelOneToken).ToArray());
-            var quotes = await _client.GetQuotesAsync(tokens, ct: ct);
+            var quotes = await _client!.GetQuotesAsync(tokens, ct: ct);
             var now = DateTimeOffset.UtcNow;
             _cache = Instrument.All.Select(i =>
             {
