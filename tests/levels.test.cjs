@@ -139,7 +139,8 @@ test('every preparation view use only prior candles and completed weeks', () => 
       assert.ok(result.frames['1W'].at(-1).date < engine.monday(when));
       for (const bars of Object.values(result.frames)) {
         assert.ok(bars.length > 0);
-        assert.ok(bars.every(b => b.date < when && Number.isFinite(b.ema)));
+        // The prep day's own candles may be drawn, but nothing after it, and the levels only use earlier days.
+        assert.ok(bars.every(b => b.date <= when && Number.isFinite(b.ema)));
       }
       assert.ok(result.lines.every(l => Number.isFinite(l.value)));
     }
@@ -149,7 +150,9 @@ test('every preparation view use only prior candles and completed weeks', () => 
 test('the daily close stays separate from the last intraday print', () => {
   const result = engine.calc(0,'2026-12-21');
   assert.equal(result.date,'2026-12-18');
-  assert.equal(result.frames['15m'].at(-1).ohlc[3],25808.10);
+  // Last prior-session candle (18 Dec) still closes at the minute print, not the official close.
+  const prior = result.frames['15m'].filter(b => b.date < '2026-12-21').at(-1);
+  assert.equal(prior.ohlc[3],25808.10);
   assert.equal(result.C,25728.55);
   assert.equal(round(result.P),25697.15);
   assert.equal(round(result.wp),25744.88);

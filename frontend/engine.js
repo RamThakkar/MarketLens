@@ -40,7 +40,7 @@ async function loadData(before){
 }
 function calc(asset,when){
  let data=db[asset],days=data.day.filter(d=>d[0]<when),date=end(days)[0],day=days.map(d=>({date:d[0],ohlc:d.slice(1,5),time:'',flag:d[5]||0}));
- const intraday=interval=>Object.keys(data.min).filter(k=>k<when).sort().flatMap(k=>{
+ const intraday=interval=>Object.keys(data.min).filter(k=>k<=when).sort().flatMap(k=>{
   let out=[],buckets=new Map;for(let r of data.min[k]){let g=Math.floor(r[0]/interval);(buckets.get(g)||buckets.set(g,[]).get(g)).push(r)}
   for(let [g,rows] of [...buckets].sort((x,y)=>x[0]-y[0]))out.push({date:k,time:clock(555+g*interval),ohlc:[rows[0][1],Math.max(...rows.map(r=>r[2])),Math.min(...rows.map(r=>r[3])),end(rows)[4]]});
   return out
@@ -67,7 +67,8 @@ function calc(asset,when){
  ['PDL','Previous low',L,'#048774','Lowest price of the previous session']
  ].map(([id,name,value,color,formula])=>({id,name,value,color,formula,low:id==='CPR'?bc:value,high:id==='CPR'?tc:value})).sort((a,b)=>b.value-a.value);
  // Count distinct sessions even if a session has fewer than 25 candles.
- const sessions=new Set([...new Set(frames['15m'].map(b=>b.date))].slice(-5));
+ // Levels and visit counts use only sessions before the prep date; the prep date's own candles (if stored) are only drawn.
+ const sessions=new Set([...new Set(frames['15m'].map(b=>b.date).filter(d=>d<when))].slice(-5));
  const recent=frames['15m'].filter(b=>sessions.has(b.date));
  for(const line of lines) line.visits=findVisits(recent,line);
  const used=day.filter(b=>b.date===date||(b.date>=week.at(-1).date&&b.date<monday(when))).map(b=>b.flag);

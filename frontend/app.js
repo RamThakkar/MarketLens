@@ -45,7 +45,8 @@ function dateControls(){
  return '<label class="date flex">'+I('calendar',17)+'<input type="date" id="pick" aria-label="Prep date" min="'+min+'" max="'+max+'" value="'+when+'"></label><button type="button" class="goBtn" id="go" data-do="go">Go</button>'
 }
 // A prep date after the last stored session has no candles of its own: show the levels alone on an empty chart
-function autoCandles(){candles=!(db[0]&&db[0].day.length&&when>end(db[0].day)[0])}
+function autoCandles(){candles=!real(asset)||!!db[asset].min[when]}
+function nextDay(v){const d=new Date(v+'T00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
 function busy(on){const l=$('loader');if(l)l.hidden=!on;const g=$('go');if(g){g.disabled=on;g.textContent=on?'Loading…':'Go'}document.body.classList.toggle('loading',on)}
 // Any prep date: recent days come from the data already loaded; older ones are fetched from the API and rebuilt as they were that morning.
 async function setWhen(v){
@@ -55,7 +56,7 @@ async function setWhen(v){
  busy(true);
  try{
   if(v>=(dates[dates.length-1]||'9')&&dates.includes(v)){if(loadedBefore)await loadData()}
-  else await loadData(v)
+  else await loadData(nextDay(v))
   when=v;autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0
  }catch{toast('No data for that date')}
  render();busy(false)
