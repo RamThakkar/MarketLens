@@ -1,0 +1,51 @@
+name: Angel One 1-minute backfill
+
+# Fetches 1-minute candles from Angel One for NIFTY 50, Bank NIFTY and Sensex and stores them as ANGELONE_1MIN.
+# Re-running is safe: a minute already stored from Angel One is skipped (unique per instrument, minute and source),
+# and the app reads exactly one row per minute (Angel One first, the archive only where Angel One has none).
+on:
+  workflow_dispatch:
+    inputs:
+      months:
+        description: "How many months back"
+        default: "3"
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Run on the server
+        env:
+          MONTHS: ${{ inputs.months }}
+        run: |
+          [[ "$MONTHS" =~ ^[0-9]+$ ]] || { echo "::error::months must be a number"; exit 1; }
+          from=$(TZ=Asia/Kolkata date -d "$MONTHS months ago" +%F); to=$(TZ=Asia/Kolkata date +%F)
+          instance=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=marketlens-server" "Name=instance-state-name,Values=running" --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          [ "$instance" != "None" ] || { echo "::error::No running marketlens-server."; exit 1; }
+          sql='select "Instrument", "Source", count(*) as candles, min("StartUtc")::date as first, max("StartUtc")::date as last from candle_1m group by 1,2 order by 1,2; select count(*) as minutes_in_both_sources, count(*) filter (where a."Close" <> t."Close" or a."High" <> t."High" or a."Low" <> t."Low" or a."Open" <> t."Open") as values_differ from candle_1m a join candle_1m t on a."Instrument"=t."Instrument" and a."StartUtc"=t."StartUtc" and a."Source"=$$ANGELONE_1MIN$$ and t."Source"=$$TECHNOVUS_1MIN$$; select count(*) as duplicate_minutes_inside_one_source from (select 1 from candle_1m group by "Instrument","Source","StartUtc" having count(*)>1) x;'
+          b64=$(printf '%s' "$sql" | base64 -w0)
+          cmds=$(jq -cn --arg b "$b64" --arg f "$from" --arg t "$to" '{executionTimeout: ["3000"], commands: [
+            "cd /opt/marketlens",
+            "for i in NIFTY50 BANKNIFTY SENSEX; do echo \"=== $i \($f) to \($t)\"; docker compose exec -T api dotnet cli/MarketLens.Cli.dll angel-candles $i \($f) \($t) 2>&1 | tail -15; done",
+            "echo === database ; echo \($b) | base64 -d | docker compose exec -T db psql -U marketlens -d marketlens -f -"
+          ]}')
+          id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "angel backfill" --parameters "$cmds" --query Command.CommandId --output text)
+          for _ in $(seq 1 340); do
+            s=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query Status --output text 2>/dev/null || echo Pending)
+            case "$s" in Pending|InProgress|Delayed) sleep 10 ;; *) break ;; esac
+          done
+          echo "status: $s"
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query '[StandardOutputContent, StandardErrorContent]' --output text

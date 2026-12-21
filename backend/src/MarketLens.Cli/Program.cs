@@ -142,7 +142,7 @@ try
 
             await using var db = Db.Create();
             var dayStart = new DateTimeOffset(date.ToDateTime(new TimeOnly(0, 0)), CandleValidator.IstOffset).UtcDateTime;
-            var minutes = await db.Candles1m.Where(x => x.Instrument == inst.Code && x.StartUtc >= dayStart && x.StartUtc < dayStart.AddDays(1)).ToListAsync();
+            var minutes = CandleMerge.OnePerMinute(await db.Candles1m.Where(x => x.Instrument == inst.Code && x.StartUtc >= dayStart && x.StartUtc < dayStart.AddDays(1)).ToListAsync());
             if (minutes.Count > 0)
             {
                 var mh = minutes.Max(x => x.High); var ml = minutes.Min(x => x.Low);

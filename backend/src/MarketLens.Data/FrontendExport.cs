@@ -22,14 +22,15 @@ public static class FrontendExport
 
         // Only the newest ~60 calendar days of candles are read, then the last KeepSessions sessions kept.
         var cutoffUtc = before is null ? DateTime.MaxValue : new DateTimeOffset(before.Value.ToDateTime(TimeOnly.MinValue), CandleValidator.IstOffset).UtcDateTime;
-        var newest = await db.Candles1m.Where(x => x.Instrument == inst.Code && x.Source == Sources.TechnovusMinute && x.StartUtc < cutoffUtc)
+        var newest = await db.Candles1m.Where(x => x.Instrument == inst.Code && (x.Source == Sources.TechnovusMinute || x.Source == Sources.AngelOneMinute) && x.StartUtc < cutoffUtc)
             .MaxAsync(x => (DateTime?)x.StartUtc, ct);
         var minuteJson = new List<string>();
         if (newest is not null)
         {
             var since = newest.Value.AddDays(-60);
-            var rows = await db.Candles1m.Where(x => x.Instrument == inst.Code && x.Source == Sources.TechnovusMinute && x.StartUtc >= since && x.StartUtc < cutoffUtc)
-                .OrderBy(x => x.StartUtc).ToListAsync(ct);
+            var rows = await db.Candles1m.Where(x => x.Instrument == inst.Code && (x.Source == Sources.TechnovusMinute || x.Source == Sources.AngelOneMinute) && x.StartUtc >= since && x.StartUtc < cutoffUtc)
+                .ToListAsync(ct);
+            rows = CandleMerge.OnePerMinute(rows);
             foreach (var g in rows.GroupBy(x => DateOnly.FromDateTime(x.StartUtc.AddHours(5.5))).OrderBy(g => g.Key).TakeLast(KeepSessions))
             {
                 var cells = g.Select(x =>

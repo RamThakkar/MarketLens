@@ -31,7 +31,7 @@ public static class DailySeries
 
         var fromUtc = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), CandleValidator.IstOffset).UtcDateTime;
         var minuteDays = await db.Database.SqlQuery<DateOnly>(
-            $"""SELECT DISTINCT (("StartUtc" AT TIME ZONE 'Asia/Kolkata')::date) AS "Value" FROM candle_1m WHERE "Instrument" = {inst.Code} AND "Source" = {Sources.TechnovusMinute} AND "StartUtc" >= {fromUtc}""")
+            $"""SELECT DISTINCT (("StartUtc" AT TIME ZONE 'Asia/Kolkata')::date) AS "Value" FROM candle_1m WHERE "Instrument" = {inst.Code} AND "Source" IN ({Sources.TechnovusMinute}, {Sources.AngelOneMinute}) AND "StartUtc" >= {fromUtc}""")
             .ToListAsync(ct);
 
         var manual = await db.ManualCloses.Where(m => m.Instrument == inst.Code && m.TradingDate >= from)
@@ -42,8 +42,9 @@ public static class DailySeries
         {
             var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), CandleValidator.IstOffset).UtcDateTime;
             var rows = await db.Candles1m
-                .Where(x => x.Instrument == inst.Code && x.Source == Sources.TechnovusMinute && x.StartUtc >= start && x.StartUtc < start.AddDays(1))
-                .OrderBy(x => x.StartUtc).ToListAsync(ct);
+                .Where(x => x.Instrument == inst.Code && x.StartUtc >= start && x.StartUtc < start.AddDays(1))
+                .ToListAsync(ct);
+            rows = CandleMerge.OnePerMinute(rows);
             if (rows.Count == 0) continue;
             var close = rows[^1].Close;
             var origin = DailyOrigin.FromMinutes;
