@@ -45,6 +45,16 @@ jobs:
           node --test tests/levels.test.cjs
           dotnet test backend -c Release --nologo   # database tests are skipped here; CI runs them against Postgres
 
+      - name: Check the deploy role is configured
+        env:
+          ROLE: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then
+            echo "::error::AWS_DEPLOY_ROLE_ARN is empty. In THIS repository (MarketLens) open Settings > Environments > production > Environment variables and add a VARIABLE (not a secret) named AWS_DEPLOY_ROLE_ARN whose value is the role ARN, like arn:aws:iam::123456789012:role/NAME."
+            exit 1
+          fi
+          case "$ROLE" in arn:aws:iam::*:role/*) ;; *) echo "::error::AWS_DEPLOY_ROLE_ARN does not look like a role ARN (arn:aws:iam::<account>:role/<name>)."; exit 1 ;; esac
+
       - name: AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
