@@ -7,7 +7,7 @@ const paths={
 const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>';
 const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
-let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null;
+let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null,yScale=1,yShift=0;
 let all=[],cur=null,plans=[],memo='',storage=true,observer=null,noticeId;
 try{plans=JSON.parse(localStorage.getItem('ml-plans')||'[]');memo=localStorage.getItem('ml-memo')||''}catch{storage=false}
 const id=()=>asset+'-'+when, getPlan=()=>plans.find(p=>p.key===id());
@@ -127,6 +127,8 @@ function paint(){
   if(line.high<=h+extent*.14)max=Math.max(max,line.high+extent*.036);
   if(line.low>=l-extent*.14)min=Math.min(min,line.low-extent*.036);
  }
+ // Vertical zoom and shift of the price scale (wheel over the price axis, or drag the chart up and down).
+ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=mid-half;max=mid+half}
  let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
  function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
  function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
@@ -191,17 +193,20 @@ function paint(){
  function display(j){pointer=Math.min(n-1,Math.max(0,j));let b=a[pointer];hint.hidden=false;hint.textContent=dateStr(b.date,1)+' '+b.time+'   '+['O','H','L','C'].map((k,t)=>k+' '+fmt(b.ohlc[t])).join('  ·  ')+(ema?'   EMA '+fmt(b.ema):'');hint.style.top=y(b.ohlc[1])<H*.34?'auto':'8px';hint.style.bottom=hint.style.top==='auto'?'37px':'auto'}
  cv.style.cursor=drag?'grabbing':'crosshair';
  const maxOff=Math.max(0,full.length-n);
- cv.onpointerdown=e=>{drag={x:e.offsetX,off:offset};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'};
+ cv.onpointerdown=e=>{drag={x:e.offsetX,y:e.offsetY,off:offset,ys:yShift};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'};
  cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.style.cursor='crosshair'};
  cv.onpointermove=e=>{
   cross={x:e.offsetX,y:e.offsetY};
-  if(drag){const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/spacing)));if(o!==offset)offset=o}
+  cv.style.cursor=drag?'grabbing':(e.offsetX>right?'ns-resize':'crosshair');
+  if(drag){const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/spacing)));if(o!==offset)offset=o;yShift=drag.ys+(e.offsetY-drag.y)*(max-min)/(base-top)}
   paint();if(candles&&!drag)display(Math.floor((e.offsetX-left)/spacing))
  };
  cv.onpointerleave=cv.onblur=()=>{if(drag)return;cross=null;hint.hidden=true;paint()};
  cv.ondblclick=()=>{resetCount();paint()};
  // The wheel zooms the time axis, like TradingView; the page does not scroll while the pointer is over the chart.
- cv.onwheel=e=>{e.preventDefault();let nc=Math.round(count*(e.deltaY<0?.85:1.18));if(nc===count)nc+=e.deltaY<0?-1:1;count=Math.max(6,Math.min(full.length,nc));offset=Math.min(offset,Math.max(0,full.length-count));paint()};
+ cv.onwheel=e=>{e.preventDefault();
+  if(e.offsetX>right){yScale=Math.max(.15,Math.min(8,yScale*(e.deltaY<0?.88:1.14)));paint();return}   // over the price axis: vertical zoom
+  let nc=Math.round(count*(e.deltaY<0?.85:1.18));if(nc===count)nc+=e.deltaY<0?-1:1;count=Math.max(6,Math.min(full.length,nc));offset=Math.min(offset,Math.max(0,full.length-count));paint()};
  cv.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();display(pointer+(e.key==='ArrowLeft'?-1:1))}}
 }
 function promptFor(p){
@@ -275,7 +280,7 @@ function source(){
 function exportFile(name,content,type){
  let link=document.createElement('a');link.download=name;let u=URL.createObjectURL(new Blob([content],{type}));link.href=u;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)
 }
-function resetCount(){count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);offset=0}
+function resetCount(){yScale=1;yShift=0;count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);offset=0}
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const p=b.dataset,act=p.do;
