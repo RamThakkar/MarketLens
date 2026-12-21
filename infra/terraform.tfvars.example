@@ -1,3 +1,5 @@
-domain_name = "marketlens.example.com"
+# No domain yet: leave domain_name out. The site is then https://<elastic_ip> with a self-signed certificate.
+# domain_name   = "marketlens.example.com"
+# allowed_cidrs = ["203.0.113.7/32"]   # only your own IP, recommended
 # region        = "ap-south-1"
 # instance_type = "t3.small"

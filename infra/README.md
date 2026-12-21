@@ -16,7 +16,7 @@ cd infra
 cp terraform.tfvars.example terraform.tfvars      # set domain_name
 terraform init && terraform apply
 ```
-1. Point a DNS A record for your domain at the `elastic_ip` output.
+1. With no domain, the site is `https://<elastic_ip>`: Caddy serves a self-signed certificate, so the browser warns once (accept it). Traffic is still encrypted. Optionally set `allowed_cidrs` to your own IP so nobody else can even reach the login. With a domain, point its DNS A record at `elastic_ip` and set `domain_name`.
 2. Set the real secret values (never in chat or the repo). In the AWS console open Secrets Manager, `marketlens/app`, and edit:
    - `MARKETLENS_DB_PASSWORD`: a long random string.
    - `MARKETLENS_USER` / `MARKETLENS_PASSWORD_HASH`: your login. Make the hash with

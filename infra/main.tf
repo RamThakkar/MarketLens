@@ -83,7 +83,7 @@ resource "aws_secretsmanager_secret_version" "app" {
   secret_id = aws_secretsmanager_secret.app.id
   secret_string = jsonencode({
     MARKETLENS_DB_PASSWORD       = "CHANGE-ME"
-    MARKETLENS_DOMAIN            = var.domain_name
+    MARKETLENS_DOMAIN            = var.domain_name != "" ? var.domain_name : aws_eip.server.public_ip
     MARKETLENS_USER              = "ram"
     MARKETLENS_PASSWORD_HASH     = "CHANGE-ME"
     MARKETLENS_ANGEL_API_KEY     = ""
@@ -146,14 +146,14 @@ resource "aws_security_group" "server" {
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = var.allowed_cidrs
   }
   ingress {
     description = "HTTPS"
     from_port   = 443
     to_port     = 443
     protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+    cidr_blocks = var.allowed_cidrs
   }
   egress {
     from_port   = 0

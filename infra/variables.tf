@@ -4,7 +4,13 @@ variable "region" {
 }
 variable "domain_name" {
   type        = string
-  description = "The name you will open, for example marketlens.example.com. Point its DNS A record at the elastic_ip output."
+  default     = ""
+  description = "Optional. Leave empty to use the server's IP address (Caddy then serves a self-signed certificate: the browser warns once). With a domain, point its DNS A record at elastic_ip and Caddy gets a real certificate."
+}
+variable "allowed_cidrs" {
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+  description = "Who may reach ports 80 and 443. Use your own IP, for example [\"203.0.113.7/32\"], to hide the site from everyone else."
 }
 variable "instance_type" {
   type    = string
