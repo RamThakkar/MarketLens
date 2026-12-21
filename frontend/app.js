@@ -7,7 +7,7 @@ const paths={
 const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>';
 const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
-let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0;
+let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null;
 let all=[],cur=null,plans=[],memo='',storage=true,observer=null,noticeId;
 try{plans=JSON.parse(localStorage.getItem('ml-plans')||'[]');memo=localStorage.getItem('ml-memo')||''}catch{storage=false}
 const id=()=>asset+'-'+when, getPlan=()=>plans.find(p=>p.key===id());
@@ -174,10 +174,29 @@ function paint(){
   ctx.fillStyle=v.color+(focus===v.id?'29':'13');ctx.beginPath();ctx.roundRect(right+6,ty-10,W-right-9,20,4);ctx.fill();
   text(v.id.startsWith('SR')?'S/R':v.id,right+10,ty,v.color,'left',mobile?10:12,true);text(fmt(v.value),W-7,ty,v.color,'right',mobile?10:12,true)
  }
+ if(cross&&cross.x>=left&&cross.x<=right&&cross.y>=top&&cross.y<=base){
+  line(left,cross.y,right,cross.y,'#7d8ba0',1,[5,4]);line(cross.x,top,cross.x,base,'#7d8ba0',1,[5,4]);
+  const price=min+(base-cross.y)/(base-top)*(max-min);
+  ctx.fillStyle='#16202f';ctx.fillRect(right+1,cross.y-11,W-right-3,22);text(fmt(price),W-7,cross.y,'#ffffff','right',mobile?11:12,true);
+  const j=Math.floor((cross.x-left)/spacing),lab=j>=0&&j<n?dateStr(a[j].date,1)+(a[j].time?' '+a[j].time:''):(extra&&j>=n?dateStr(when,1):'');
+  if(lab){ctx.font='bold '+(mobile?11:12)+'px Inter, Arial, sans-serif';const w=ctx.measureText(lab).width+16,bx=Math.max(left,Math.min(right-w,cross.x-w/2));ctx.fillStyle='#16202f';ctx.fillRect(bx,base+4,w,22);text(lab,bx+w/2,base+15,'#ffffff','center',mobile?11:12,true)}
+ }
  $('range').textContent=!candles?'Levels for '+dateStr(when)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+(extra?' · '+dateStr(when,1)+' levels ahead':'')+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
  let hint=$('hint');hint.hidden=true;let pointer=n-1;
  function display(j){pointer=Math.min(n-1,Math.max(0,j));let b=a[pointer];hint.hidden=false;hint.textContent=dateStr(b.date,1)+' '+b.time+'   '+['O','H','L','C'].map((k,t)=>k+' '+fmt(b.ohlc[t])).join('  ·  ')+(ema?'   EMA '+fmt(b.ema):'');hint.style.top=y(b.ohlc[1])<H*.34?'auto':'8px';hint.style.bottom=hint.style.top==='auto'?'37px':'auto'}
- cv.onpointermove=e=>candles&&display(Math.floor((e.offsetX-left)/spacing));cv.onpointerleave=cv.onblur=()=>hint.hidden=true;
+ cv.style.cursor=drag?'grabbing':'crosshair';
+ const maxOff=Math.max(0,full.length-n);
+ cv.onpointerdown=e=>{drag={x:e.offsetX,off:offset};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'};
+ cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.style.cursor='crosshair'};
+ cv.onpointermove=e=>{
+  cross={x:e.offsetX,y:e.offsetY};
+  if(drag){const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/spacing)));if(o!==offset)offset=o}
+  paint();if(candles&&!drag)display(Math.floor((e.offsetX-left)/spacing))
+ };
+ cv.onpointerleave=cv.onblur=()=>{if(drag)return;cross=null;hint.hidden=true;paint()};
+ cv.ondblclick=()=>{resetCount();paint()};
+ // The wheel zooms the time axis, like TradingView; the page does not scroll while the pointer is over the chart.
+ cv.onwheel=e=>{e.preventDefault();let nc=Math.round(count*(e.deltaY<0?.85:1.18));if(nc===count)nc+=e.deltaY<0?-1:1;count=Math.max(6,Math.min(full.length,nc));offset=Math.min(offset,Math.max(0,full.length-count));paint()};
  cv.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();display(pointer+(e.key==='ArrowLeft'?-1:1))}}
 }
 function promptFor(p){
