@@ -1,0 +1,47 @@
+name: Live check
+
+# Read-only. Opens the live site like a browser would, prints the levels it serves and saves a screenshot.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Fetch levels from the live site
+        run: |
+          sec=$(aws secretsmanager get-secret-value --secret-id marketlens/app --query SecretString --output text)
+          u=$(jq -r .MARKETLENS_USER <<<"$sec"); p=$(jq -r .MARKETLENS_PASSWORD <<<"$sec"); h=$(jq -r .MARKETLENS_DOMAIN <<<"$sec")
+          echo "::add-mask::$p"
+          echo "H=$h" >> "$GITHUB_ENV"; echo "U=$u" >> "$GITHUB_ENV"; echo "P=$p" >> "$GITHUB_ENV"
+          curl -ks -u "$u:$p" "https://$h/api/prep" | jq -r '.prepDate as $d | .items[] | "\(.instrument) prep \($d) prev session \(.prep.previousSession) source \(.prep.dailySource) provisional=\(.prep.provisional) H=\(.prep.previousHigh) L=\(.prep.previousLow) C=\(.prep.previousClose)", (.prep.levels[] | "   \(.id)\t\(.value)")'
+          curl -ks -u "$u:$p" "https://$h/api/prep?date=2026-12-21" | jq -r '.items[] | select(.instrument=="NIFTY50") | "NIFTY 21 Dec prep: prev \(.prep.previousSession) H=\(.prep.previousHigh) L=\(.prep.previousLow) C=\(.prep.previousClose) provisional=\(.prep.provisional)"'
+      - name: Screenshot
+        run: |
+          mkdir shots && cd shots && npm init -y >/dev/null && npm i playwright >/dev/null 2>&1 && npx playwright install --with-deps chromium >/dev/null 2>&1
+          cat > shot.cjs <<'JS'
+          const {chromium}=require('playwright');
+          (async()=>{const b=await chromium.launch();
+          const c=await b.newContext({ignoreHTTPSErrors:true,viewport:{width:1400,height:1000},httpCredentials:{username:process.env.U,password:process.env.P}});
+          const p=await c.newPage();await p.goto('https://'+process.env.H+'/');await p.waitForSelector('#go');await p.waitForTimeout(2500);
+          await p.screenshot({path:'live-morning.png'});
+          await p.getByText('Levels only').first().click();await p.waitForTimeout(1500);
+          await p.screenshot({path:'live-levels.png'});await b.close()})()
+          JS
+          node shot.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-screenshots
+          path: shots/*.png
