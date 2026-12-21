@@ -10,22 +10,23 @@ One small server, separate from Dekovino. Everything runs on it in Docker: Postg
 - A private, versioned, KMS-encrypted S3 bucket for the nightly `pg_dump` (35 days) and release files.
 - A Secrets Manager secret `marketlens/app`, created with placeholders. Terraform never overwrites the values.
 
-## First deploy
-```bash
-cd infra
-cp terraform.tfvars.example terraform.tfvars      # set domain_name
-terraform init && terraform apply
-```
-1. With no domain, the site is `https://<elastic_ip>`: Caddy serves a self-signed certificate, so the browser warns once (accept it). Traffic is still encrypted. Optionally set `allowed_cidrs` to your own IP so nobody else can even reach the login. With a domain, point its DNS A record at `elastic_ip` and set `domain_name`.
-2. Set the real secret values (never in chat or the repo). In the AWS console open Secrets Manager, `marketlens/app`, and edit:
+## Deploy with GitHub Actions (same as Dekovino)
+The **Deploy to AWS** workflow (`.github/workflows/deploy.yml`) does everything: tests, `terraform apply`, uploads the commit, has the server build and restart it through SSM, then checks the site. **CI** (`ci.yml`) runs the tests, including the Postgres ones, on every pull request.
+
+One-time setup (needs your AWS and GitHub admin rights):
+1. **AWS:** add this repository to the deploy role's trust policy, next to Dekovino's, so the role can be assumed from here:
+   `"token.actions.githubusercontent.com:sub": ["repo:RamThakkar/Dekovino:environment:*", "repo:RamThakkar/MarketLens:environment:*"]`
+   (use `StringLike` with a list). The role needs the same permissions as for Dekovino: EC2, IAM, S3, KMS, Secrets Manager, SSM and DLM.
+2. **GitHub:** in the MarketLens repository, Settings, Environments, create `production` with the variable `AWS_DEPLOY_ROLE_ARN` (the same role ARN Dekovino uses) and optionally `AWS_REGION` (default `ap-south-1`). Optional secret `TFVARS` with extra settings, for example `allowed_cidrs = ["<your-ip>/32"]`.
+3. Run **Deploy to AWS** (Actions, Run workflow). The first run creates everything and then **stops on purpose** at the secrets check.
+4. In AWS Secrets Manager open `marketlens/app` and set the real values (never in chat or the repo):
    - `MARKETLENS_DB_PASSWORD`: a long random string.
-   - `MARKETLENS_USER` / `MARKETLENS_PASSWORD_HASH`: your login. Make the hash with
-     `docker run --rm caddy:2 caddy hash-password` and paste the result.
-   - `MARKETLENS_ANGEL_*`: leave empty until you are ready; the page then simply shows archive values.
-3. From the repository root, with AWS credentials on your computer:
-   `deploy/deploy.sh <instance_id> <backup_bucket>` (both are Terraform outputs). It uploads the code, and the server builds and starts it.
-4. Load the archive once. On the server (SSM Session Manager) run `sudo /opt/marketlens/load-archive.sh`. It rebuilds the database from the public sources (Technovus minute archives and NSE official closes) in the background, about 30 to 60 minutes, then adds your two typed-in Sensex values and runs the morning job. Follow it with `tail -f /var/log/marketlens-load.log`. Nothing has to be copied from another machine.
-5. Open the domain, sign in, check that the header says "Archive · to <yesterday>".
+   - `MARKETLENS_USER` / `MARKETLENS_PASSWORD_HASH`: your login. Make the hash with `docker run --rm caddy:2 caddy hash-password`.
+   - `MARKETLENS_ANGEL_*`: leave empty until you are ready; the page then shows archive values.
+5. Run **Deploy to AWS** again, this time with **load_archive** ticked. It deploys, then rebuilds the database from the public sources in the background (30 to 60 minutes; follow `tail -f /var/log/marketlens-load.log` on the server through SSM).
+6. Open `https://<elastic_ip>` (printed in the run summary). The certificate is self-signed on an IP, so the browser warns once; accept it, then sign in. With a domain later, set `domain_name` and point its A record at the IP.
+
+Manual alternative: `terraform apply` in `infra`, then `deploy/deploy.sh <instance_id> <backup_bucket>`.
 
 ## Rules this setup keeps
 - Postgres and the API publish no ports. Only Caddy is reachable, and only after the login.

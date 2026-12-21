@@ -2,7 +2,8 @@
 # a separate encrypted data disk with daily snapshots, a private backup bucket, and secrets in Secrets Manager.
 # No SSH: you reach the machine through SSM Session Manager.
 terraform {
-  required_version = ">= 1.6"
+  required_version = ">= 1.10"
+  backend "s3" {} # bucket, key and region are given by the Deploy workflow (partial configuration)
   required_providers {
     aws = { source = "hashicorp/aws", version = "~> 5.0" }
   }
