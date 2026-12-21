@@ -30,7 +30,8 @@ if (!string.IsNullOrEmpty(frontend) && Directory.Exists(frontend))
 {
     var files = new PhysicalFileProvider(Path.GetFullPath(frontend));
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
-    app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+    // Always revalidate: a browser must not keep running an old app.js after a deploy.
+    app.UseStaticFiles(new StaticFileOptions { FileProvider = files, OnPrepareResponse = c => c.Context.Response.Headers.CacheControl = "no-cache" });
 }
 
 var api = app.MapGroup("/api");
