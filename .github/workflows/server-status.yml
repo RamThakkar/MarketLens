@@ -1,0 +1,41 @@
+name: Server status
+
+# Read-only. Prints how far the archive load has got and what is in the database. Changes nothing on the server.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Ask the server
+        run: |
+          instance=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=marketlens-server" "Name=instance-state-name,Values=running" --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          [ "$instance" != "None" ] || { echo "::error::No running marketlens-server."; exit 1; }
+          sql_daily='select "Instrument", "Source", count(*) as rows, min("TradingDate") as first, max("TradingDate") as last from daily_bar group by 1,2 order by 1,2;'
+          sql_min='select "Instrument", count(*) as candles, min("StartUtc")::date as first, max("StartUtc")::date as last from candle_1m group by 1 order by 1;'
+          cmds=$(jq -cn --arg d "$sql_daily" --arg m "$sql_min" '{commands: [
+            "echo === load script running? ; pgrep -fa load-archive || echo no",
+            "echo === last lines of the load log ; tail -n 15 /var/log/marketlens-load.log 2>/dev/null || echo no log yet",
+            "cd /opt/marketlens && echo === daily records && docker compose exec -T db psql -U marketlens -d marketlens -c \($d)",
+            "cd /opt/marketlens && echo === minute candles && docker compose exec -T db psql -U marketlens -d marketlens -c \($m)",
+            "cd /opt/marketlens && echo === containers && docker compose ps"
+          ]}')
+          id=$(aws ssm send-command --instance-ids "$instance" --document-name AWS-RunShellScript --comment "status" --parameters "$cmds" --query Command.CommandId --output text)
+          for _ in $(seq 1 30); do
+            s=$(aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query Status --output text 2>/dev/null || echo Pending)
+            case "$s" in Pending|InProgress|Delayed) sleep 5 ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$id" --instance-id "$instance" --query '[StandardOutputContent, StandardErrorContent]' --output text
