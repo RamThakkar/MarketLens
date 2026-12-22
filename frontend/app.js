@@ -27,6 +27,16 @@ function card(a,i){
  let code=real(i)?FILES[i]:COMS[i-3],lq=code?live[code]:null,com=!real(i)&&!!lq,lrise=lq?lq.changePercent>=0:a.C>=a.prev,rise=lrise,cl=['#2559ab','#7854bc','#1a7f8e','#a76c00','#344760','#e6790a'][i],bg=['#e1edff','#f0ebff','#dcf3f6','#fff1ca','#e9eef4','#ffeddc'][i];
  return '<button class="asset '+(i===asset?'sel':'')+'" data-asset="'+i+'" aria-pressed="'+(i===asset)+'" aria-label="'+markets[i]+(real(i)?' market data':' sample data')+'"><div class="flex"><div class="symbol" style="--t:'+cl+';--fill:'+bg+'">'+I(['nse','bank','nse','gold','oil','coin'][i],18)+'</div><div class="name">'+markets[i]+'</div><span class="source">'+(real(i)?(a.provisional?'Provisional':'Official'):com?'MCX live':'Sample')+'</span></div><div class="price">'+fmt(lq?lq.ltp:a.C)+'</div><span class="chg '+(lrise?'pos':'neg')+'">'+(lq?signed(lq.ltp-lq.ltp/(1+lq.changePercent/100))+' ('+signed(lq.changePercent)+'%)':signed(a.C-a.prev)+' ('+signed((a.C/a.prev-1)*100)+'%)')+'</span>'+(com?'':spark(a,i,rise))+'</button>'
 }
+// Update the cards in place. Replacing the button itself (outerHTML) while the mouse is going down on it loses the click,
+// which is why a card needed two clicks while live prices were arriving.
+function refreshCards(){
+ const t=document.createElement('div');
+ document.querySelectorAll('.asset').forEach((el,i)=>{
+  const c=real(i)?FILES[i]:COMS[i-3];if(!c||!live[c])return;
+  t.innerHTML=card(all[i],i);const n=t.firstElementChild;
+  for(const sel of ['.source','.price','.chg','.spark']){const a=el.querySelector(sel),b=n.querySelector(sel);if(a&&b){if(a.outerHTML!==b.outerHTML)a.replaceWith(b)}else if(b&&!a)el.append(b);else if(a&&!b)a.remove()}
+ })
+}
 function levels(){
  return '<div class="leveltop"><div class="btw"><h2>Key levels</h2>'+icon('sliders','custom','Choose visible levels')+'</div><p class="sm">Visits by approach over the last five sessions</p></div><div class="levelhead"><span>Reference</span><span>Level</span><span title="Price came down to the level from above">Above</span><span title="Price came up to the level from below">Below</span></div>'+
  cur.lines.map(l=>'<button class="levelrow '+(hidden.has(l.id)?'dim':'')+'" data-line="'+l.id+'"><span class="flex"><i class="lmark" style="--t:'+l.color+'"></i>'+l.name+'</span><span class="num">'+fmt(l.value)+''+'</span><span class="count">'+l.visits.filter(v=>v.approach==='above').length+'</span><span class="count">'+l.visits.filter(v=>v.approach==='below').length+'</span></button>').join('')+
@@ -347,7 +357,7 @@ async function pollLive(){
   const r=await fetch('api/quotes',{cache:'no-store'});if(!r.ok)throw 0;
   const list=await r.json();let any=false;
   for(const q of list)if(q.ltp!=null&&q.changePercent!=null){live[q.instrument]={ltp:q.ltp,changePercent:q.changePercent};if(q.previousClose!=null)comPrev[q.instrument]=q.previousClose;if(q.contract)comInfo[q.instrument]=q.contract;any=true}
-  if(any){liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes(),open=![0,6].includes(n.getUTCDay())&&m>=555&&m<=930;$('feed').textContent=(open?'Live · ':'Last price · ')+liveAt+' IST';if(page==='prep'&&all.length){document.querySelectorAll('.asset').forEach((el,i)=>{if(real(i))el.outerHTML=card(all[i],i)});}}
+  if(any){liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes(),open=![0,6].includes(n.getUTCDay())&&m>=555&&m<=930;$('feed').textContent=(open?'Live · ':'Last price · ')+liveAt+' IST';if(page==='prep'&&all.length){refreshCards();}}
  }catch{live={}}
 }
 setInterval(pollLive,15000);setTimeout(pollLive,2500);
@@ -391,7 +401,7 @@ function flushTicks(){
  if(!tickDirty||dragging()||page!=='prep'||!all.length)return;
  tickDirty=false;
  if(when===istToday())all[asset]=calc(asset,when),cur=all[asset];
- document.querySelectorAll('.asset').forEach((el,i)=>{const c=real(i)?FILES[i]:COMS[i-3];if(c&&live[c])el.outerHTML=card(all[i],i)});
+ refreshCards();
  $('feed').textContent='Live · '+liveAt+' IST';
  paint()
 }
