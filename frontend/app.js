@@ -428,10 +428,10 @@ setInterval(flushTicks,500);startStream();
 // green when NIFTY 50 is up on the previous close, red when it is down.
 let tabLast='';
 function tabUpdate(){
- const q=live.NIFTY50;
+ const code=asset<3?FILES[asset]:COMS[asset-3],q=code&&live[code],nm=['NIFTY','Bank NIFTY','Sensex','Gold','Crude'][asset]||'';   // the market selected on screen
  if(!q||!(q.ltp>0)){if(tabLast){document.title='MarketLens · Morning prep';tabLast=''}return}
  const up=q.changePercent>0,down=q.changePercent<0,mark=up?'🟢 ▲':down?'🔴 ▼':'⚪ ●';
- const key=mark+q.ltp.toFixed(2);if(key===tabLast)return;tabLast=key;
- document.title='MarketLens: '+mark+' '+q.ltp.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+ const key=nm+mark+q.ltp.toFixed(2);if(key===tabLast)return;tabLast=key;
+ document.title='MarketLens: '+nm+' '+mark+' '+q.ltp.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 }
 setInterval(tabUpdate,1000);
