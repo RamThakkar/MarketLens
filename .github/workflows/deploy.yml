@@ -137,7 +137,10 @@ jobs:
       - name: Check the site from outside
         run: |
           ip=$(jq -r '.elastic_ip.value' "$RUNNER_TEMP/outputs.json")
-          # Self-signed certificate on an IP (-k). A healthy site answers 401: it is up and it asks for the login.
-          code=$(curl -ksS -o /dev/null -w '%{http_code}' --retry 12 --retry-delay 10 --retry-all-errors "https://$ip/")
-          [ "$code" = "401" ] || { echo "::error::Expected 401 (login required) from https://$ip/, got $code."; exit 1; }
-          echo "Deployed $GITHUB_SHA. Open https://$ip/ (accept the one-time certificate warning)." | tee -a "$GITHUB_STEP_SUMMARY"
+          # The address the site is served on: a domain name once one is set, else the bare IP (self-signed, so -k).
+          host=$(aws secretsmanager get-secret-value --secret-id marketlens/app --query SecretString --output text | jq -r '.MARKETLENS_DOMAIN // empty')
+          host=${host:-$ip}
+          # A healthy site answers 401: it is up and it asks for the login.
+          code=$(curl -ksS -o /dev/null -w '%{http_code}' --resolve "$host:443:$ip" --retry 12 --retry-delay 10 --retry-all-errors "https://$host/")
+          [ "$code" = "401" ] || { echo "::error::Expected 401 (login required) from https://$host/, got $code."; exit 1; }
+          echo "Deployed $GITHUB_SHA. Open https://$host/ ." | tee -a "$GITHUB_STEP_SUMMARY"

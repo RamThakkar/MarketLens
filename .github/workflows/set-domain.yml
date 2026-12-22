@@ -1,0 +1,58 @@
+name: Set domain
+
+# Points the site at a domain name (for example marketlens.theopenbench.tech) and gets a real certificate from Let's Encrypt.
+# Create the DNS A record first. This refuses to change anything until the name already resolves to the server.
+# To go back to the bare IP address, run it with domain = the server IP and an empty e-mail.
+on:
+  workflow_dispatch:
+    inputs:
+      domain:
+        description: "Domain name, e.g. marketlens.theopenbench.tech"
+        required: true
+      email:
+        description: "E-mail for Let's Encrypt notices (leave empty to use a self-signed certificate)"
+        required: false
+        default: ""
+
+permissions:
+  id-token: write
+  contents: read
+  actions: write
+
+jobs:
+  domain:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      DOMAIN: ${{ inputs.domain }}
+      EMAIL: ${{ inputs.email }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Check the name points at the server
+        run: |
+          [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || { echo "::error::That does not look like a domain name or IP address."; exit 1; }
+          [[ -z "$EMAIL" || "$EMAIL" =~ ^[^@\ ]+@[^@\ ]+\.[^@\ ]+$ ]] || { echo "::error::That does not look like an e-mail address."; exit 1; }
+          ip=$(aws ec2 describe-instances --filters "Name=tag:Name,Values=marketlens-server" "Name=instance-state-name,Values=running" --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
+          [ -n "$ip" ] && [ "$ip" != "None" ] || { echo "::error::No running marketlens-server."; exit 1; }
+          echo "Server address: $ip"
+          if [ "$DOMAIN" != "$ip" ]; then
+            found=$(getent ahostsv4 "$DOMAIN" | awk '{print $1}' | sort -u | tr '\n' ' ')
+            echo "$DOMAIN resolves to: ${found:-nothing}"
+            case " $found " in *" $ip "*) ;; *) echo "::error::$DOMAIN does not resolve to $ip yet. Create the DNS A record (it can take a few minutes) and run this again."; exit 1 ;; esac
+          fi
+      - name: Save the domain in the server's secret
+        run: |
+          cur=$(aws secretsmanager get-secret-value --secret-id marketlens/app --query SecretString --output text)
+          tls=${EMAIL:-internal}
+          new=$(jq -c --arg d "$DOMAIN" --arg t "$tls" '. + {MARKETLENS_DOMAIN: $d, MARKETLENS_TLS: $t}' <<<"$cur")
+          aws secretsmanager put-secret-value --secret-id marketlens/app --secret-string "$new" >/dev/null
+          echo "Saved MARKETLENS_DOMAIN=$DOMAIN and the certificate mode."
+      - name: Deploy so the server picks it up
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run deploy.yml --repo "$GITHUB_REPOSITORY" --ref main -f load_archive=false
