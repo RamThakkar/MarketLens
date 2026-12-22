@@ -14,7 +14,7 @@ namespace MarketLens.Api;
 /// 35-42 exchange time in epoch ms, 43-50 last price in paise. Runs only around the NSE session and reconnects with a growing pause.
 /// The feed token and API key are used only to open the socket and are never logged.
 /// </summary>
-public sealed class AngelTickFeed(QuoteService quotes, LiveTicks ticks, ILogger<AngelTickFeed> log) : BackgroundService
+public sealed class AngelTickFeed(QuoteService quotes, CommodityService commodities, LiveTicks ticks, ILogger<AngelTickFeed> log) : BackgroundService
 {
     private const string Url = "wss://smartapisocket.angelone.in/smart-stream";
 
@@ -23,7 +23,7 @@ public sealed class AngelTickFeed(QuoteService quotes, LiveTicks ticks, ILogger<
         var ist = nowUtc.AddHours(5.5);
         if (ist.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) return false;
         var t = ist.TimeOfDay;
-        return t >= new TimeSpan(9, 0, 0) && t <= new TimeSpan(15, 35, 0);
+        return t >= new TimeSpan(9, 0, 0) && t <= new TimeSpan(23, 59, 0);   // the indices stop at 15:30; MCX Gold and Crude Oil trade into the night
     }
 
     protected override async Task ExecuteAsync(CancellationToken stop)
@@ -56,8 +56,12 @@ public sealed class AngelTickFeed(QuoteService quotes, LiveTicks ticks, ILogger<
         await ws.ConnectAsync(new Uri($"{Url}?clientCode={Uri.EscapeDataString(options.ClientCode)}&feedToken={Uri.EscapeDataString(feedToken)}&apiKey={Uri.EscapeDataString(options.ApiKey)}"), stop);
 
         var byToken = Instrument.All.ToDictionary(i => i.AngelOneToken, i => i.Code);
+        var mcx = await commodities.GetAsync(stop);
+        foreach (var c in mcx) byToken[c.Token] = c.Code;
         object Group(int type, string exchange) => new { exchangeType = type, tokens = Instrument.All.Where(i => i.Exchange == exchange).Select(i => i.AngelOneToken).ToArray() };
-        var sub = JsonSerializer.Serialize(new { action = 1, @params = new { mode = 2, tokenList = new[] { Group(1, "NSE"), Group(3, "BSE") } } });
+        var groups = new List<object> { Group(1, "NSE"), Group(3, "BSE") };
+        if (mcx.Count > 0) groups.Add(new { exchangeType = 5, tokens = mcx.Select(c => c.Token).ToArray() });
+        var sub = JsonSerializer.Serialize(new { action = 1, @params = new { mode = 2, tokenList = groups } });
         await ws.SendAsync(Encoding.UTF8.GetBytes(sub), WebSocketMessageType.Text, true, stop);
         log.LogInformation("Tick feed connected");
 

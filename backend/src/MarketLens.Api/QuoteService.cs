@@ -4,13 +4,13 @@ using MarketLens.Core;
 namespace MarketLens.Api;
 
 public sealed record QuoteDto(string Instrument, string Name, decimal? Ltp, decimal? Open, decimal? High, decimal? Low,
-    decimal? PreviousClose, decimal? ChangePercent, DateTimeOffset AsOf);
+    decimal? PreviousClose, decimal? ChangePercent, DateTimeOffset AsOf, string? Contract = null);
 
 /// <summary>
 /// Live prices from Angel One. Only available when the MARKETLENS_ANGEL_* variables are set. Results are cached for a few
 /// seconds so any number of open pages cost Angel One one request per interval.
 /// </summary>
-public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteService> log)
+public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteService> log, CommodityService commodities)
 {
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -65,13 +65,19 @@ public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteSe
             if (_cache is not null && DateTimeOffset.UtcNow - _cachedAt < Ttl) return _cache;
             EnsureClient();
             var tokens = Instrument.All.GroupBy(i => i.Exchange).ToDictionary(g => g.Key, g => g.Select(i => i.AngelOneToken).ToArray());
+            var mcx = await commodities.GetAsync(ct);
+            if (mcx.Count > 0) tokens["MCX"] = mcx.Select(c => c.Token).ToArray();
             var quotes = await _client!.GetQuotesAsync(tokens, ct: ct);
             var now = DateTimeOffset.UtcNow;
             _cache = Instrument.All.Select(i =>
             {
                 var q = quotes.FirstOrDefault(x => x.SymbolToken == i.AngelOneToken);
                 return new QuoteDto(i.Code, i.Name, q?.Ltp, q?.Open, q?.High, q?.Low, q?.PreviousClose, q?.PercentChange, now);
-            }).ToList();
+            }).Concat(mcx.Select(c =>
+            {
+                var q = quotes.FirstOrDefault(x => x.SymbolToken == c.Token);
+                return new QuoteDto(c.Code, c.Name, q?.Ltp, q?.Open, q?.High, q?.Low, q?.PreviousClose, q?.PercentChange, now, c.Contract);
+            })).ToList();
             _cachedAt = now;
             return _cache;
         }

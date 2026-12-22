@@ -7,6 +7,7 @@ const paths={
 const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[n]+'"/></svg>';
 const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
+const COMS=['GOLD','CRUDEOIL'],comPrev={},comInfo={};   // MCX Gold and Crude Oil live prices (cards 3 and 4); their charts stay simulated
 let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null,yScale=1,yShift=0;
 let yAuto={min:0,max:1},loadToken=0,liveExtra=0;
 let all=[],cur=null,plans=[],memo='',storage=true,observer=null,noticeId;
@@ -23,8 +24,8 @@ function spark(a,i,up){
  return '<svg class="spark" viewBox="-1 0 102 42" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient x1="0" y1="0" x2="0" y2="1" id="sg'+i+'"><stop stop-color="'+c+'" stop-opacity=".17"/><stop offset="1" stop-color="'+c+'" stop-opacity="0"/></linearGradient></defs><polygon fill="url(#sg'+i+')" points="0,42 '+ln+' 100,42"/><polyline fill="none" points="'+ln+'" stroke="'+c+'" stroke-width="1.7" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>'
 }
 function card(a,i){
- let lq=real(i)?live[FILES[i]]:null,lrise=lq?lq.changePercent>=0:a.C>=a.prev,rise=lrise,cl=['#2559ab','#7854bc','#1a7f8e','#a76c00','#344760','#e6790a'][i],bg=['#e1edff','#f0ebff','#dcf3f6','#fff1ca','#e9eef4','#ffeddc'][i];
- return '<button class="asset '+(i===asset?'sel':'')+'" data-asset="'+i+'" aria-pressed="'+(i===asset)+'" aria-label="'+markets[i]+(real(i)?' market data':' sample data')+'"><div class="flex"><div class="symbol" style="--t:'+cl+';--fill:'+bg+'">'+I(['nse','bank','nse','gold','oil','coin'][i],18)+'</div><div class="name">'+markets[i]+'</div><span class="source">'+(real(i)?(a.provisional?'Provisional':'Official'):'Sample')+'</span></div><div class="price">'+fmt(lq?lq.ltp:a.C)+'</div><span class="chg '+(lrise?'pos':'neg')+'">'+(lq?signed(lq.changePercent):signed((a.C/a.prev-1)*100))+'%'+(lq?' <small>angel one</small>':'')+'</span>'+spark(a,i,rise)+'</button>'
+ let code=real(i)?FILES[i]:COMS[i-3],lq=code?live[code]:null,com=!real(i)&&!!lq,lrise=lq?lq.changePercent>=0:a.C>=a.prev,rise=lrise,cl=['#2559ab','#7854bc','#1a7f8e','#a76c00','#344760','#e6790a'][i],bg=['#e1edff','#f0ebff','#dcf3f6','#fff1ca','#e9eef4','#ffeddc'][i];
+ return '<button class="asset '+(i===asset?'sel':'')+'" data-asset="'+i+'" aria-pressed="'+(i===asset)+'" aria-label="'+markets[i]+(real(i)?' market data':' sample data')+'"><div class="flex"><div class="symbol" style="--t:'+cl+';--fill:'+bg+'">'+I(['nse','bank','nse','gold','oil','coin'][i],18)+'</div><div class="name">'+markets[i]+'</div><span class="source">'+(real(i)?(a.provisional?'Provisional':'Official'):com?'MCX live':'Sample')+'</span></div><div class="price">'+fmt(lq?lq.ltp:a.C)+'</div><span class="chg '+(lrise?'pos':'neg')+'">'+(lq?signed(lq.changePercent):signed((a.C/a.prev-1)*100))+'%'+(lq?' <small>angel one</small>':'')+'</span>'+(com?'':spark(a,i,rise))+'</button>'
 }
 function levels(){
  return '<div class="leveltop"><div class="btw"><h2>Key levels</h2>'+icon('sliders','custom','Choose visible levels')+'</div><p class="sm">Visits by approach over the last five sessions</p></div><div class="levelhead"><span>Reference</span><span>Level</span><span title="Price came down to the level from above">Above</span><span title="Price came up to the level from below">Below</span></div>'+
@@ -76,7 +77,7 @@ function showPrep(){
  ${typeof briefPanel==='function'?briefPanel():''}
  <div class="cards">${all.map(card).join('')}</div>
  ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
- ${!real(asset)?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}
+ ${!real(asset)?(COMS[asset-3]&&live[COMS[asset-3]]?'<div class="notice">The price on the card is the live MCX futures price ('+safe(comInfo[COMS[asset-3]]||COMS[asset-3])+'). The chart and levels below are still simulated samples: history for this market is not connected yet.</div>':'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>'):''}
  <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p>${planLine()}</div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
  <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="candles">${I('levels',16)}Candles</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
  <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
@@ -333,7 +334,7 @@ async function pollLive(){
  try{
   const r=await fetch('api/quotes',{cache:'no-store'});if(!r.ok)throw 0;
   const list=await r.json();let any=false;
-  for(const q of list)if(q.ltp!=null&&q.changePercent!=null){live[q.instrument]={ltp:q.ltp,changePercent:q.changePercent};any=true}
+  for(const q of list)if(q.ltp!=null&&q.changePercent!=null){live[q.instrument]={ltp:q.ltp,changePercent:q.changePercent};if(q.previousClose!=null)comPrev[q.instrument]=q.previousClose;if(q.contract)comInfo[q.instrument]=q.contract;any=true}
   if(any){liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes(),open=![0,6].includes(n.getUTCDay())&&m>=555&&m<=930;$('feed').textContent=(open?'Live · ':'Last price · ')+liveAt+' IST';if(page==='prep'&&all.length){document.querySelectorAll('.asset').forEach((el,i)=>{if(real(i))el.outerHTML=card(all[i],i)});}}
  }catch{live={}}
 }
@@ -363,6 +364,7 @@ setInterval(pollCandles,10000);setTimeout(pollCandles,4000);
 // Real-time prices and the minute that is still forming, pushed by the server from Angel One's WebSocket (server-sent events).
 const forming={};let tickDirty=false,tickAt=0;
 function onTick(t){
+ if(COMS.includes(t.i)){const pv=comPrev[t.i];if(pv>0)live[t.i]={ltp:t.ltp,changePercent:(t.ltp-pv)/pv*100};tickDirty=true;return}
  const i=FILES.indexOf(t.i);if(i<0||!all[i])return;
  const prev=all[i].C;
  live[t.i]={ltp:t.ltp,changePercent:prev?(t.ltp-prev)/prev*100:0};liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -377,7 +379,7 @@ function flushTicks(){
  if(!tickDirty||dragging()||page!=='prep'||!all.length)return;
  tickDirty=false;
  if(when===istToday())all[asset]=calc(asset,when),cur=all[asset];
- document.querySelectorAll('.asset').forEach((el,i)=>{if(real(i)&&live[FILES[i]])el.outerHTML=card(all[i],i)});
+ document.querySelectorAll('.asset').forEach((el,i)=>{const c=real(i)?FILES[i]:COMS[i-3];if(c&&live[c])el.outerHTML=card(all[i],i)});
  $('feed').textContent='Live · '+liveAt+' IST';
  paint()
 }

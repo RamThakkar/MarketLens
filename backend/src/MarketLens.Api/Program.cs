@@ -12,6 +12,7 @@ var connection = builder.Configuration[Db.ConnectionEnv]
 builder.Services.AddDbContext<MarketLensDb>(o => o.UseNpgsql(connection));
 builder.Services.AddHttpClient("morning", c => c.Timeout = TimeSpan.FromSeconds(120));
 builder.Services.AddHttpClient("angel", c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddSingleton<CommodityService>();
 builder.Services.AddSingleton<QuoteService>();
 builder.Services.AddSingleton<LiveTicks>();
 if (builder.Configuration["MARKETLENS_SCHEDULER"] != "off") { builder.Services.AddHostedService<MorningScheduler>(); builder.Services.AddHostedService<LiveCandleSync>(); builder.Services.AddHostedService<AngelTickFeed>(); }

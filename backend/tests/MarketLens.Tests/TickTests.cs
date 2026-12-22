@@ -108,3 +108,38 @@ public class PreOpenObservationTests
         Assert.Equal(60000m, Assert.Single(t.Observations("BANKNIFTY", new DateOnly(2026, 12, 22))).P);
     }
 }
+
+public class CommodityPickerTests
+{
+    private static MarketLens.Api.ScripRow Row(string name, string exp, string token, string type = "FUTCOM", string exch = "MCX") =>
+        new() { Name = name, Expiry = exp, Token = token, Symbol = name + exp + "FUT", InstrumentType = type, Exchange = exch };
+    private static readonly DateOnly Today = new(2026, 12, 22);
+
+    [Fact]
+    public void Picks_the_nearest_unexpired_contract_of_exactly_Gold_and_Crude_Oil()
+    {
+        var rows = new[]
+        {
+            Row("GOLD", "05FEB2027", "3"), Row("GOLD", "05DEC2026", "1"), Row("GOLD", "05JAN2027", "2"),            // 05 Dec has passed
+            Row("GOLDM", "05JAN2027", "9"), Row("GOLDPETAL", "05JAN2027", "8"), Row("CRUDEOILM", "20JAN2027", "7"),   // different contracts
+            Row("CRUDEOIL", "19JAN2027", "5"), Row("CRUDEOIL", "18DEC2026", "4"), Row("CRUDEOIL", "17FEB2027", "6"),
+            Row("GOLD", "05JAN2027", "11", type: "OPTFUT"), Row("GOLD", "05JAN2027", "12", exch: "NSE"),            // not futures on MCX
+        };
+        var got = MarketLens.Api.CommodityPicker.Pick(rows, Today);
+        Assert.Equal(["GOLD", "CRUDEOIL"], got.Select(c => c.Code));
+        Assert.Equal("2", got[0].Token);
+        Assert.Equal("5", got[1].Token);
+        Assert.Equal(new DateOnly(2027, 1, 5), got[0].Expiry);
+    }
+
+    [Fact]
+    public void A_contract_that_expires_today_is_still_listed_and_unknown_dates_are_ignored()
+    {
+        var got = MarketLens.Api.CommodityPicker.Pick([Row("GOLD", "22DEC2026", "1"), Row("CRUDEOIL", "garbage", "2")], Today);
+        Assert.Equal("GOLD", Assert.Single(got).Code);
+    }
+
+    [Fact]
+    public void Nothing_is_invented_when_the_master_has_no_match() =>
+        Assert.Empty(MarketLens.Api.CommodityPicker.Pick([Row("SILVER", "05JAN2027", "1")], Today));
+}
