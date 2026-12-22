@@ -48,3 +48,20 @@ jobs:
               for l in p['levels']:
                   print(f"    {l['id']:4} {float(l['value']):>10.2f}  {'above price' if float(l['value'])>ref else 'below price'}  ({float(l['value'])-ref:+.2f})")
           PY
+      - name: NIFTY 15-minute bars today
+        run: |
+          python3 - <<'PY'
+          import json
+          m=json.load(open('snap/NIFTY50.json'))['min']
+          print("=== NIFTY 15m bars today (IST start, O H L C)")
+          for k in range(0,(m[-1][0]//15)+1):
+              g=[r for r in m if k*15<=r[0]<k*15+15]
+              if not g: continue
+              t=555+k*15
+              print(f"  {t//60:02d}:{t%60:02d}  {g[0][1]:.2f} {max(r[2] for r in g):.2f} {min(r[3] for r in g):.2f} {g[-1][4]:.2f}  ({len(g)} min)")
+          lv=25455.90
+          print("=== minutes touching 25,455.90 (+-3)")
+          for r in m:
+              if r[3]<=lv+3 and r[2]>=lv-3:
+                  t=555+r[0]; print(f"  {t//60:02d}:{t%60:02d}  O {r[1]:.2f} H {r[2]:.2f} L {r[3]:.2f} C {r[4]:.2f}")
+          PY
