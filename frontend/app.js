@@ -70,9 +70,21 @@ function wireDates(){
  if(p)p.onkeydown=e=>{if(e.key==='Enter')setWhen(p.value)};
  if(g)g.onclick=()=>setWhen(p.value)
 }
+// Say why a date shows no candles, instead of leaving an empty chart.
+function noDataNote(){
+ if(!real(asset)||!db[asset])return '';
+ if(((db[asset].min||{})[when]||[]).length)return '';
+ const dow=new Date(when+'T00:00Z').getUTCDay(),name=markets[asset],ex=asset===2?'BSE':'NSE';
+ if(dow===0||dow===6)return 'Weekend: the '+ex+' is closed on '+dateStr(when)+'. The chart is empty; the levels are those that would apply to the next session.';
+ if(typeof PlanBrief!=='undefined'&&!PlanBrief.tradingDay(FILES[asset],when).ok)return dateStr(when)+' is listed as an exchange holiday, so there are no candles. The levels shown would apply to the next session.';
+ if(range&&when<range.first)return 'There is no data for '+name+' before '+dateStr(range.first)+'.';
+ if(when===dates[0]&&when>=istToday())return when===istToday()?'The session has not started: no candles yet. Today’s levels are shown ahead of the open.':'';
+ return 'No minute candles are saved for '+name+' on '+dateStr(when)+'. Only the daily record and the levels are available for this date.';
+}
 function showPrep(){
  const plan=getPlan();
  return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${dateControls()}${typeof briefButton==='function'?briefButton():''}<button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ ${noDataNote()?'<div class="notice">'+noDataNote()+'</div>':''}
  ${typeof briefPanel==='function'?briefPanel():''}
  <div class="cards">${all.map(card).join('')}</div>
  ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
