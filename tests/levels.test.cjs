@@ -41,7 +41,16 @@ test('visit count resets after two away bars or on the next session', () => {
   const bars = [9,9,15,10,14,14,13,11].map((low,i) => ({
     date: i === 7 ? '2026-12-18' : '2026-12-17', ohlc: [low,low+1,low,low]
   }));
-  assert.deepEqual(findVisits(bars,{low:10,high:13}), [bars[0],bars[6],bars[7]]);
+  const visits = findVisits(bars,{low:10,high:13});
+  assert.deepEqual(visits.map(({approach, ...bar}) => bar), [bars[0],bars[6],bars[7]]);
+});
+
+test('each visit records whether price came from above or from below', () => {
+  // Opens at 20 (above the 10-13 band), falls into it; later comes up from 5 into it.
+  const mk = (date, o, h, l, c) => ({date, ohlc: [o, h, l, c]});
+  const bars = [mk('d1',20,21,18,19), mk('d1',19,19,12,12), mk('d1',12,12,5,5), mk('d1',5,6,4,5), mk('d1',5,6,4,5), mk('d1',5,11,5,11)];
+  const visits = findVisits(bars,{low:10,high:13});
+  assert.deepEqual(visits.map(v => v.approach), ['above','below']);
 });
 
 test('CLI returns seven rows or fails with no partial CSV', () => {

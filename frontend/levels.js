@@ -33,16 +33,20 @@ function findVisits(bars, band) {
   let lastDate;
   let away = 2;
   const visits = [];
+  let prevClose;
   for (const bar of bars) {
-    if (lastDate !== bar.date) away = 2;
+    if (lastDate !== bar.date) { away = 2; prevClose = bar.ohlc[0]; }   // a session starts from its open
     const [, high, low] = bar.ohlc;
     if (low <= band.high && high >= band.low) {
-      if (away >= 2) visits.push(bar);
+      // The side price came from: above the level (it fell to it) or below it (it rose to it).
+      const approach = prevClose > band.high ? 'above' : prevClose < band.low ? 'below' : (prevClose >= (band.high + band.low) / 2 ? 'above' : 'below');
+      if (away >= 2) visits.push({ ...bar, approach });
       away = 0;
     } else {
       away++;
     }
     lastDate = bar.date;
+    prevClose = bar.ohlc[3];
   }
   return visits;
 }

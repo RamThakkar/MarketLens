@@ -42,3 +42,6 @@ body.loading main{opacity:.55;transition:opacity .15s}
 .goBtn{font:inherit;font-weight:600;color:white;background:#048774;border:0;border-radius:10px;padding:10px 20px;cursor:pointer}
 .goBtn:disabled{opacity:.6;cursor:progress}
 .date input[type=date]{font:inherit;color:inherit;border:0;background:transparent;outline:0}
+
+.levelhead,.levelrow{grid-template-columns:1fr 100px 52px 52px}.levelrow .count,.levelhead span:nth-child(n+3){text-align:right}
+@media(max-width:1190px){.levelhead,.levelrow{grid-template-columns:1fr 89px 44px 44px}}
