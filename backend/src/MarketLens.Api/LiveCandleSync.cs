@@ -25,7 +25,7 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
         if (!quotes.Configured) { log.LogInformation("Live candle sync is off: Angel One is not configured."); return; }
         while (!stop.IsCancellationRequested)
         {
-            var wait = TimeSpan.FromSeconds(30);
+            var wait = TimeSpan.FromSeconds(60);   // Angel One refuses (HTTP 403) when asked too often, so one gentle pass a minute
             try
             {
                 if (InSession(DateTime.UtcNow)) await SyncAsync(stop);
@@ -33,7 +33,7 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
             catch (AngelOneException ex)
             {
                 log.LogWarning("Live candle sync failed (transient: {T}): {Why}", ex.Transient, Short(ex.Message));
-                wait = TimeSpan.FromSeconds(ex.Transient ? 45 : 120);   // back off a little after a refusal
+                wait = TimeSpan.FromSeconds(ex.Transient ? 60 : 120);   // back off a little after a refusal
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError("Live candle sync failed: {Type}", ex.GetType().Name); }
             try { await Task.Delay(wait, stop); } catch (OperationCanceledException) { }
@@ -60,6 +60,7 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
         {
           try
           {
+            await Task.Delay(TimeSpan.FromSeconds(2), stop);   // space the requests out
             var last = await db.Candles1m.Where(c => c.Instrument == inst.Code && c.Source == Sources.AngelOneMinute && c.StartUtc >= todayOpenUtc)
                 .MaxAsync(c => (DateTime?)c.StartUtc, stop);
             // Re-read from a few minutes back; minutes already stored are skipped, so this only closes small gaps.
