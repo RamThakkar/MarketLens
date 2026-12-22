@@ -74,11 +74,12 @@ function showPrep(){
  <div class="cards">${all.map(card).join('')}</div>
  ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
  ${!real(asset)?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}
- <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p></div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
+ <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p>${planLine()}</div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
  <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="candles">${I('levels',16)}Candles</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
  <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
  <div class="btw chartfoot"><span id="range"></span><button data-do="source" class="linky">${I('info',15)}Data notes</button></div></section>
  <section class="panel levels" id="levels">${levels()}</section></div>
+ ${planPanel()}
  <div class="grid lower"><section class="panel pad"><div class="btw"><h2>Trend context</h2><button class="linky" data-do="trend">${I('info',15)}Method</button></div>
  <div class="contexts">${[['1W','Weekly'],['1D','Daily'],['1H','Hourly']].map(([k,v])=>{let c=context(cur.frames[k]);return '<button data-tf="'+k+'"><small>'+v+'</small><span>'+c[0]+'</span><small>'+c[1]+' 20 EMA</small></button>'}).join('')}</div></section>
  <section class="panel pad coach"><h2>${I('idea',19)}Review prompt</h2><p>${plan?promptFor(plan):'If price bounces, what would convince you the trend has changed?'}</p><button class="linky" data-do="pause">${I('pause',17)}Pause &amp; check</button></section></div>`
@@ -218,40 +219,6 @@ function promptFor(p){
 function choices(title,name,items,v){
  return '<fieldset><legend>'+title+'</legend><div class="choice">'+items.map(t=>'<label><input type="radio" name="'+name+'" value="'+t+'" '+(t===v?'checked':'')+' required><span>'+t+'</span></label>').join('')+'</div></fieldset>'
 }
-function planForm(){
- let p=getPlan()||{};
- modal(p.key?'Review my plan':'Write my plan',`<p class="sm">${markets[asset]} · ${dateStr(when)} · ${real(asset)?'Market data':'Simulated'}</p>
- <form id="form">${choices('What is your view?','bias',['Bullish','Bearish','Range','Unclear'],p.bias)}
- <label class="field">Which level matters most?<select name="level">${cur.lines.map(l=>'<option value="'+l.id+'" '+(l.id===(p.level||'WP')?'selected':'')+'>'+l.name+' · '+fmt(l.value)+'</option>').join('')}</select></label>
- <label class="field">What do you need to see?<textarea rows="2" required name="reason" maxlength="800" placeholder="Describe the candle or retest you are waiting for.">${safe(p.reason)}</textarea></label>
- <label class="field">What would change your view?<textarea required rows="2" name="invalid" maxlength="800" placeholder="Name a price level or a change in structure.">${safe(p.invalid)}</textarea></label>
- ${choices('How do you feel?','feel',['Calm','Anxious','Rushed','Unsure'],p.feel)}
- <div class="box sm" id="prompt">Waiting is a valid decision. What would make you sit this one out?</div>
- <button type="submit" class="primary">${I('check')}Save to journal</button></form>`)
- $('form').onchange=()=>$('prompt').textContent=promptFor(Object.fromEntries(new FormData($('form'))));
- $('form').onsubmit=e=>{
-  e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));if(!data.reason.trim()||!data.invalid.trim()){$('prompt').textContent='Add the conditions you are watching in both fields.';return}
-  plans=[{...p,...data,key:id(),asset,when,ref:fmt(cur.lines.find(l=>l.id===data.level).value)},...plans.filter(a=>a.key!==id())];persist();closeDlg();render();toast(storage?'Plan saved in this browser':'Saved for this tab only. Export before closing.')
- }
-}
-function pause(){
- let p=getPlan();
- modal('Pause & check','<p>'+markets[asset]+' · '+dateStr(when)+'</p>'+(p?'<div class="box"><strong>Your original condition</strong><p>'+safe(p.reason)+'</p><strong style="margin-top:14px">What would change your view</strong><p>'+safe(p.invalid)+'</p></div>':'<p>Take a moment to separate what the chart shows from what you are feeling.</p>')+
- '<h3 class="sep">What changed?</h3>'+['A completed candle changed the structure','I feel uncomfortable or rushed','I am unsure'].map((q,j)=>'<button class="tick" style="width:100%" data-change="'+j+'">'+q+'</button>').join('')+
- '<p id="reflection" class="box" hidden></p>'+(p?'<button class="primary" data-review="'+id()+'">Add reflection</button>':'<button class="primary" data-do="plan">Write my plan</button>'))
-}
-function journal(){
- return `<div class="narrow"><div class="btw"><h1>Journal</h1><button class="outline" data-do="journal" ${plans.length?'':'disabled'}>${I('file',16)}Export notes</button></div>
- <p class="sm" style="margin-top:8px">${storage?'Saved in this browser only. Export your notes to keep a copy.':'Browser storage is unavailable. Export your notes before you close this tab.'}</p>
- ${plans.length?plans.map(p=>`<section class="panel"><div class="btw"><h2>${markets[p.asset]} · ${dateStr(p.when)}</h2><span class="tag">${p.bias} · ${p.feel}</span></div>
- <p>${real(p.asset)?'Market data':'Simulated'} · ${p.level} ${p.ref}</p><h3 class="sep">What I’m watching</h3><p>${safe(p.reason)}</p><h3 style="margin-top:16px">What would change my view</h3><p>${safe(p.invalid)}</p>
- ${p.note?'<h3 class="sep">My reflection · '+p.process+'</h3><p>'+safe(p.note)+'</p>':''}
- <div class="btw sep"><button class="linky" data-open="${p.key}">${I('map')}View map</button><button class="outline" data-review="${p.key}">${I('pen',16)}${p.note?'Edit':'Add'} reflection</button></div></section>`).join(''):'<div class="panel"><div class="blank">'+I('book',36)+'<h2>Your first market note</h2><p>Write down your view before the open. Later, compare your decisions with what you planned.</p><button data-do="plan" class="primary">Write my plan</button></div></div>'}</div>`
-}
-function reflect(key){
- let p=plans.find(v=>v.key===key);modal('Review your process','<p>'+markets[p.asset]+' · '+dateStr(p.when)+'</p><div class="box"><strong>Original condition</strong>'+safe(p.reason)+'</div><form id="review">'+choices('How did the session go?','process',['Followed plan','Changed plan','Sat out'],p.process)+'<label class="field">What changed on the chart or in your thinking?<textarea name="note" rows="4" required maxlength="1600">'+safe(p.note)+'</textarea></label><button class="primary">Save reflection</button></form>');
- $('review').onsubmit=e=>{e.preventDefault();Object.assign(p,Object.fromEntries(new FormData(e.currentTarget)));persist();closeDlg();page='journal';render()}
-}
 function playbook(){
  return `<div class="narrow"><div class="btw"><h1>My playbook</h1><button data-do="pause" class="outline">${I('pause')}Pause & check</button></div>
  <p style="margin-top:10px">Personal review rules for practice. No setup here has a guaranteed outcome.</p>
@@ -315,7 +282,7 @@ document.addEventListener('click',async e=>{
  case 'copy':{
   let msg=[markets[asset]+' · '+when+' · '+(real(asset)?'Market data':'Simulated'),...cur.lines.map(l=>l.name+'  '+fmt(l.value)+(l.id==='CPR'?' ('+fmt(l.low)+' to '+fmt(l.high)+')':''))].join('\n');
   try{await navigator.clipboard.writeText(msg);toast('Levels copied')}catch{modal('Copy levels','<label class="field">Select and copy<textarea id="clip" rows="10" readonly>'+safe(msg)+'</textarea></label>');$('clip').select()}break}
- case 'journal':exportFile('MarketLens-notes.json',JSON.stringify({plans,playbookNote:memo},null,2),'application/json');break;
+ case 'journal':plExport();break;
  }
 });
 document.addEventListener('submit',e=>{if(e.target.id==='memo'){e.preventDefault();memo=new FormData(e.target).get('text');persist();toast(storage?'Note saved in this browser':'Saved in memory for this tab')}});

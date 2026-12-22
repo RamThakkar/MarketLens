@@ -45,3 +45,22 @@ body.loading main{opacity:.55;transition:opacity .15s}
 
 .levelhead,.levelrow{grid-template-columns:1fr 100px 52px 52px}.levelrow .count,.levelhead span:nth-child(n+3){text-align:right}
 @media(max-width:1190px){.levelhead,.levelrow{grid-template-columns:1fr 89px 44px 44px}}
+
+/* Milestone 1: plan, pause and journal */
+.planline{margin-top:6px;font-size:.88rem;color:#33475f;display:flex;gap:8px;align-items:baseline;max-width:58ch}
+.sd{font-size:.7rem;letter-spacing:.04em;padding:2px 8px;border-radius:6px;background:#eef2f6;color:#33475f;white-space:nowrap}
+.sd-Long{background:#e2f5ef;color:#046a58}.sd-Short{background:#fde9ea;color:#a8323c}.sd-Observe{background:#edf0f5;color:#4a5a70}
+.planpanel{margin-top:19px}.planpanel h2{display:flex;gap:9px;align-items:center}.planpanel p{margin-top:9px;line-height:1.5}
+.planstate{display:flex;gap:12px;align-items:baseline;margin-top:14px;font-size:.9rem;color:#4a5a70}.planstate b{font-size:.78rem;letter-spacing:.06em;padding:4px 10px;border-radius:7px;background:#eef2f6;color:#33475f}
+.st-WAIT b{background:#fff4d6;color:#6b4d00}.st-WATCH b{background:#e8eff9;color:#2a4f8f}.st-SETUP-MATCHED b{background:#e2f5ef;color:#046a58}.st-INVALIDATED b{background:#fde9ea;color:#a8323c}.st-NEED-DATA b{background:#ececf1;color:#4a4a5a}
+.planpanel .l1{font-weight:600;font-size:1.02rem}.planpanel .conf{color:#6b4d00}.planpanel .ev{color:#33475f}.planpanel .foot{color:#6b7a8c;margin-top:14px}
+.riskgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:14px}.riskgrid div{background:#f2f7fa;border-radius:10px;padding:9px 11px}.riskgrid small{display:block;color:#6b7a8c;font-size:.74rem}.riskgrid b{font-size:.98rem}
+.planbtns{display:flex;flex-wrap:wrap;gap:9px;margin-top:16px}.asof{display:block;margin-top:12px}.asof input{font:inherit;border:1px solid #ccd6e1;border-radius:8px;padding:4px 8px}
+.trio{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:7px;margin-top:7px}.trio select,.trio input,.two input,.field input[type=text],.field input[type=number],.field input[type=time]{width:100%;padding:10px;border:1px solid #ccd6e1;border-radius:8px;font:inherit;font-weight:400;background:white}
+.trio select{appearance:auto}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}.field.half{margin-top:12px}
+.more{margin-top:18px;border-top:1px solid var(--rule);padding-top:12px}.more summary{cursor:pointer;font-weight:600;font-size:.92rem}.more summary small{font-weight:400;color:#6b7a8c}
+.hint2{display:block;margin-top:6px;font-weight:400;color:#6b7a8c;font-size:.8rem}.err{color:#a8323c;margin-top:12px;font-size:.9rem}.plist{margin:8px 0 0 18px;line-height:1.55;font-size:.92rem}
+@media(max-width:760px){.riskgrid{grid-template-columns:repeat(2,1fr)}.trio{grid-template-columns:1fr 1fr}.trio select:first-child{grid-column:1/-1}.two{grid-template-columns:1fr}}
+div.field{display:block;margin:17px 0 0;font-weight:600;font-size:.91rem}.field>input[type=text],.field>input[type=number],.field>input[type=time]{margin-top:7px}
+.trio{grid-template-columns:1.25fr 1fr 1fr}
+#plreflect{margin:14px 0}
