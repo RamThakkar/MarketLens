@@ -34,7 +34,9 @@ function refreshCards(){
  document.querySelectorAll('.asset').forEach((el,i)=>{
   const c=real(i)?FILES[i]:COMS[i-3];if(!c||!live[c])return;
   t.innerHTML=card(all[i],i);const n=t.firstElementChild;
-  for(const sel of ['.source','.price','.chg','.spark']){const a=el.querySelector(sel),b=n.querySelector(sel);if(a&&b){if(a.outerHTML!==b.outerHTML)a.replaceWith(b)}else if(b&&!a)el.append(b);else if(a&&!b)a.remove()}
+  for(const sel of ['.source','.price','.chg']){const a=el.querySelector(sel),b=n.querySelector(sel);if(!a||!b)continue;   // edit text and class in place: no element is ever swapped out from under the pointer
+   if(a.innerHTML!==b.innerHTML)a.innerHTML=b.innerHTML;if(a.className!==b.className)a.className=b.className}
+  const sa=el.querySelector('.spark'),sb=n.querySelector('.spark');if(sa&&sb){if(sa.outerHTML!==sb.outerHTML)sa.replaceWith(sb)}else if(sa&&!sb)sa.remove();else if(sb&&!sa)el.append(sb)
  })
 }
 function levels(){
