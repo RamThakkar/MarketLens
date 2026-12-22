@@ -1,0 +1,50 @@
+name: Market snapshot
+
+# Read-only. Reads the live site (as a browser would) and prints today's session so far against the prep levels.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Read the live site
+        run: |
+          sec=$(aws secretsmanager get-secret-value --secret-id marketlens/app --query SecretString --output text)
+          u=$(jq -r .MARKETLENS_USER <<<"$sec"); p=$(jq -r .MARKETLENS_PASSWORD <<<"$sec"); h=$(jq -r .MARKETLENS_DOMAIN <<<"$sec")
+          echo "::add-mask::$p"
+          today=$(TZ=Asia/Kolkata date +%F)
+          get() { curl -ksS -m 30 -u "$u:$p" "https://$h/api/$1"; }
+          mkdir -p snap
+          get "prep?date=$today" > snap/prep.json
+          get quotes > snap/quotes.json || echo '[]' > snap/quotes.json
+          for c in NIFTY50 BANKNIFTY SENSEX; do get "live/$c?date=$today" > snap/$c.json; done
+          python3 - <<'PY'
+          import json
+          prep={i['instrument']:i['prep'] for i in json.load(open('snap/prep.json'))['items']}
+          try: q={x['instrument']:x for x in json.load(open('snap/quotes.json'))}
+          except Exception: q={}
+          for c in ['NIFTY50','BANKNIFTY','SENSEX']:
+              p=prep[c]; m=json.load(open(f'snap/{c}.json'))['min']
+              print(f"=== {p['name']}  prep {p['prepDate']}  levels from {p['previousSession']}  source {p['dailySource']}  provisional={p['provisional']}")
+              if not m: print('  no candles stored yet today'); continue
+              o=m[0][1]; hi=max(r[2] for r in m); lo=min(r[3] for r in m); last=m[-1][4]
+              ltp=q.get(c,{}).get('ltp')
+              print(f"  today: open {o}  high {hi}  low {lo}  last stored close {last}  (minutes stored {len(m)}, last minute index {m[-1][0]} = {9+(15+m[-1][0])//60:02d}:{(15+m[-1][0])%60:02d} IST)  live ltp {ltp}")
+              print(f"  previous: H {p['previousHigh']}  L {p['previousLow']}  C {p['previousClose']}")
+              ref=ltp or last
+              for l in p['levels']:
+                  print(f"    {l['id']:4} {float(l['value']):>10.2f}  {'above price' if float(l['value'])>ref else 'below price'}  ({float(l['value'])-ref:+.2f})")
+          PY
