@@ -13,7 +13,8 @@ builder.Services.AddDbContext<MarketLensDb>(o => o.UseNpgsql(connection));
 builder.Services.AddHttpClient("morning", c => c.Timeout = TimeSpan.FromSeconds(120));
 builder.Services.AddHttpClient("angel", c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<QuoteService>();
-if (builder.Configuration["MARKETLENS_SCHEDULER"] != "off") { builder.Services.AddHostedService<MorningScheduler>(); builder.Services.AddHostedService<LiveCandleSync>(); }
+builder.Services.AddSingleton<LiveTicks>();
+if (builder.Configuration["MARKETLENS_SCHEDULER"] != "off") { builder.Services.AddHostedService<MorningScheduler>(); builder.Services.AddHostedService<LiveCandleSync>(); builder.Services.AddHostedService<AngelTickFeed>(); }
 
 var app = builder.Build();
 
@@ -70,6 +71,29 @@ api.MapGet("/data/{code}", async (MarketLensDb db, string code, string? before, 
         cutoff = b;
     }
     return Results.Text(await FrontendExport.BuildJsonAsync(db, inst, cutoff, ct), "application/json");
+});
+
+// Server-sent events: every price change from the Angel One WebSocket, with the minute candle that is still forming.
+api.MapGet("/stream", async (HttpContext http, LiveTicks ticks, CancellationToken ct) =>
+{
+    http.Response.Headers.ContentType = "text/event-stream";
+    http.Response.Headers.CacheControl = "no-cache";
+    http.Response.Headers["X-Accel-Buffering"] = "no";
+    long seen = 0; var lastWrite = DateTime.UtcNow;
+    while (!ct.IsCancellationRequested)
+    {
+        var json = ticks.Changes(seen);
+        if (json is not null)
+        {
+            seen = ticks.Version;
+            await http.Response.WriteAsync($"data: {json}\n\n", ct); await http.Response.Body.FlushAsync(ct); lastWrite = DateTime.UtcNow;
+        }
+        else if (DateTime.UtcNow - lastWrite > TimeSpan.FromSeconds(15))
+        {
+            await http.Response.WriteAsync(": keep-alive\n\n", ct); await http.Response.Body.FlushAsync(ct); lastWrite = DateTime.UtcNow;
+        }
+        try { await Task.Delay(250, ct); } catch (OperationCanceledException) { break; }
+    }
 });
 
 // The completed minutes of one session, for the live chart.

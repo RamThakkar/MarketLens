@@ -344,6 +344,7 @@ async function pollCandles(){
   for(let i=0;i<3;i++){
    const r=await fetch('api/live/'+FILES[i]+'?date='+when,{cache:'no-store'});if(!r.ok)continue;
    const j=await r.json();if(!j.min.length)continue;
+   const f=forming[i];if(f&&f[0]>(j.min.at(-1)?.[0]??-1))j.min.push(f);   // keep the minute that is still forming
    if((db[i].min[when]||[]).length!==j.min.length){db[i].min[when]=j.min;changed=true}
   }
   if(changed){all=db.map((_,i)=>calc(i,when));cur=all[asset];$('feed').textContent='Live · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST';paint()}
@@ -351,3 +352,31 @@ async function pollCandles(){
 }
 function dragging(){return !!drag}
 setInterval(pollCandles,20000);setTimeout(pollCandles,4000);
+
+// Real-time prices and the minute that is still forming, pushed by the server from Angel One's WebSocket (server-sent events).
+const forming={};let tickDirty=false,tickAt=0;
+function onTick(t){
+ const i=FILES.indexOf(t.i);if(i<0||!all[i])return;
+ const prev=all[i].C;
+ live[t.i]={ltp:t.ltp,changePercent:prev?(t.ltp-prev)/prev*100:0};liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+ if(t.m&&t.date===when&&when===istToday()){
+  forming[i]=t.m;
+  const rows=db[i].min[when]||(db[i].min[when]=[]),k=rows.findIndex(r=>r[0]===t.m[0]);
+  if(k>=0)rows[k]=t.m;else{rows.push(t.m);rows.sort((p,q)=>p[0]-q[0])}
+ }
+ tickDirty=true;
+}
+function flushTicks(){
+ if(!tickDirty||dragging()||page!=='prep'||!all.length)return;
+ tickDirty=false;
+ if(when===istToday())all[asset]=calc(asset,when),cur=all[asset];
+ document.querySelectorAll('.asset').forEach((el,i)=>{if(real(i)&&live[FILES[i]])el.outerHTML=card(all[i],i)});
+ $('feed').textContent='Live · '+liveAt+' IST';
+ paint()
+}
+function startStream(){
+ if(!window.EventSource)return;
+ const es=new EventSource('api/stream');
+ es.onmessage=e=>{try{for(const t of JSON.parse(e.data))onTick(t)}catch{}};   // the browser reconnects by itself after a drop
+}
+setInterval(flushTicks,500);startStream();

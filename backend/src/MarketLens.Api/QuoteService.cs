@@ -15,6 +15,8 @@ public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteSe
     private static readonly TimeSpan Ttl = TimeSpan.FromSeconds(5);
     private readonly SemaphoreSlim _gate = new(1, 1);
     private AngelOneClient? _client;
+    private AngelOneSession? _session;
+    private AngelOneOptions? _options;
     private IReadOnlyList<QuoteDto>? _cache;
     private DateTimeOffset _cachedAt;
 
@@ -35,13 +37,22 @@ public sealed class QuoteService(IHttpClientFactory httpFactory, ILogger<QuoteSe
         finally { _gate.Release(); }
     }
 
+    /// <summary>The shared login and options, for the WebSocket feed (it needs the feed token and the API key).</summary>
+    public async Task<(AngelOneSession Session, AngelOneOptions Options)> SessionAsync(CancellationToken ct)
+    {
+        await ClientAsync(ct);
+        return (_session!, _options!);
+    }
+
     private AngelOneClient EnsureClient()
     {
         if (_client is null)
         {
             var options = AngelOneOptions.FromEnvironment();
             var http = httpFactory.CreateClient("angel");
-            _client = new AngelOneClient(http, new AngelOneSession(http, options), options);
+            _options = options;
+            _session = new AngelOneSession(http, options);
+            _client = new AngelOneClient(http, _session, options);
         }
         return _client;
     }
