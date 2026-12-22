@@ -13,6 +13,7 @@ builder.Services.AddDbContext<MarketLensDb>(o => o.UseNpgsql(connection));
 builder.Services.AddHttpClient("morning", c => c.Timeout = TimeSpan.FromSeconds(120));
 builder.Services.AddHttpClient("angel", c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<CommodityService>();
+builder.Services.AddSingleton<McxHistory>();
 builder.Services.AddSingleton<QuoteService>();
 builder.Services.AddSingleton<LiveTicks>();
 if (builder.Configuration["MARKETLENS_SCHEDULER"] != "off") { builder.Services.AddHostedService<MorningScheduler>(); builder.Services.AddHostedService<LiveCandleSync>(); builder.Services.AddHostedService<AngelTickFeed>(); }
@@ -125,6 +126,19 @@ api.MapGet("/range", async (MarketLensDb db, CancellationToken ct) =>
     var first = await q.MinAsync(d => (DateOnly?)d.TradingDate, ct);
     var last = await q.MaxAsync(d => (DateOnly?)d.TradingDate, ct);
     return Results.Ok(new { first, last });
+});
+
+// Gold or Crude Oil history (daily and recent one-minute candles) from Angel One for the contract trading now. Same shape as /data/{code}.
+api.MapGet("/mcx/{code}", async (McxHistory mcx, string code, CancellationToken ct) =>
+{
+    code = code.ToUpperInvariant();
+    if (code is not ("GOLD" or "CRUDEOIL")) return Results.NotFound(new { error = "unknown commodity" });
+    try
+    {
+        var json = await mcx.GetAsync(code, ct);
+        return json is null ? Results.NotFound(new { error = "no data from Angel One yet" }) : Results.Text(json, "application/json");
+    }
+    catch (Exception) { return Results.StatusCode(503); }
 });
 
 api.MapGet("/quotes", async (QuoteService quotes, CancellationToken ct) =>

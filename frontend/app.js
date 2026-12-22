@@ -83,8 +83,9 @@ function wireDates(){
 }
 // Say why a date shows no candles, instead of leaving an empty chart.
 function noDataNote(){
- if(!real(asset)||!db[asset])return '';
+ if(!hasData(asset)||!db[asset])return '';
  if(((db[asset].min||{})[when]||[]).length)return '';
+ if(!real(asset)){const dw=new Date(when+'T00:00Z').getUTCDay();return dw===0||dw===6?'Weekend: MCX is closed on '+dateStr(when)+'. The chart shows the latest sessions; the levels are those that would apply to the next one.':'No minute candles for '+markets[asset]+' on '+dateStr(when)+'. Angel One keeps only about the last ten days of one-minute candles for a contract, so older dates show the daily record and levels only.'}
  const dow=new Date(when+'T00:00Z').getUTCDay(),name=markets[asset],ex=asset===2?'BSE':'NSE';
  if(dow===0||dow===6)return 'Weekend: the '+ex+' is closed on '+dateStr(when)+'. The chart is empty; the levels are those that would apply to the next session.';
  if(typeof PlanBrief!=='undefined'&&!PlanBrief.tradingDay(FILES[asset],when).ok)return dateStr(when)+' is listed as an exchange holiday, so there are no candles. The levels shown would apply to the next session.';
@@ -99,8 +100,9 @@ function showPrep(){
  ${typeof briefPanel==='function'?briefPanel():''}
  <div class="cards">${all.map(card).join('')}</div>
  ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
- ${!real(asset)?(COMS[asset-3]&&live[COMS[asset-3]]?'<div class="notice">The price on the card is the live MCX futures price ('+safe(comInfo[COMS[asset-3]]||COMS[asset-3])+'). The chart and levels below are still simulated samples: history for this market is not connected yet.</div>':'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>'):''}
- <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p>${planLine()}</div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
+ ${hasData(asset)&&!real(asset)?'<div class="notice">MCX futures ('+safe(db[asset].contract||'')+'). Candles and levels come from Angel One for this contract; the MCX day runs 09:00 to 23:30, so levels use the whole day. A contract expires, so older days belong to whatever contract Angel One serves as current.</div>':''}
+ ${!hasData(asset)?(COMS[asset-3]&&live[COMS[asset-3]]?'<div class="notice">The price on the card is the live MCX futures price ('+safe(comInfo[COMS[asset-3]]||COMS[asset-3])+'). The chart and levels below are still simulated samples: history for this market is not connected yet.</div>':'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>'):''}
+ <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':hasData(asset)?'MCX futures':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p>${planLine()}</div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
  <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="candles">${I('levels',16)}Candles</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
  <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
  <div class="btw chartfoot"><span id="range"></span><button data-do="source" class="linky">${I('info',15)}Data notes</button></div></section>
@@ -138,11 +140,11 @@ function paint(){
  cv.width=W*r;cv.height=H*r;ctx.scale(r,r);
  let full=cur.frames[tf],n=Math.min(count,full.length),dr=full.length-Math.min(offset,full.length-n),a=full.slice(dr-n,dr);
  // Like a TradingView session-levels study: each session carries its own lines, and a prep date with no candles yet gets an empty session on the right.
- let timed=candles&&show&&!!a[n-1]?.time&&real(asset),sessions=[];
+ let timed=candles&&show&&!!a[n-1]?.time&&hasData(asset),sessions=[];
  if(timed){for(let j=0;j<n;j++){const s=sessions.at(-1);if(s&&s.date===a[j].date)s.j1=j;else sessions.push({date:a[j].date,j0:j,j1:j})}}
  let extra=0,blankExtra=false;
  if(timed&&offset===0){
-  const ls=sessions.at(-1),per=Math.ceil(375/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15));
+  const ls=sessions.at(-1),per=Math.ceil((real(asset)?375:870)/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15));
   if(end(a).date<when){extra=Math.max(8,Math.min(n,ls.j1-ls.j0+1));blankExtra=true;sessions.push({date:when,j0:n,j1:n+extra-1,blank:true})}
   else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
  }
@@ -163,7 +165,7 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
  function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
  function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
- let srOn=real(asset)&&show&&cur.sr?cur.sr:[],lines=[...cur.lines,...srOn].sort((p,q)=>q.value-p.value).filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
+ let srOn=hasData(asset)&&show&&cur.sr?cur.sr:[],lines=[...cur.lines,...srOn].sort((p,q)=>q.value-p.value).filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
  for(let v of lines){let yp=y(Math.max(min,Math.min(max,v.value)));let ty=Math.max(yp,(end(tags)?.ty??-10)+24);tags.push({v,yp,ty})}
  for(let i=tags.length-1;i>=0;i--)tags[i].ty=Math.min(tags[i].ty,i===tags.length-1?base:tags[i+1].ty-24);
  let rounded=Math.pow(10,Math.floor(Math.log10((max-min)/6))),step=[1,2,2.5,4,5,10].map(m=>m*rounded).find(k=>k>=(max-min)/8);
@@ -208,7 +210,7 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
   ctx.fillStyle=color;ctx.fillRect(x(j)-w/2,y(Math.max(c,o)),w,Math.max(.9,Math.abs(y(c)-y(o))))
  });
  let lastP=null,lastUp=true;
- if(candles&&full.length){const fb=end(full),lv=live[FILES[asset]];lastP=(real(asset)&&when===istToday()&&lv&&lv.ltp>0)?lv.ltp:fb.ohlc[3];lastUp=lastP>=fb.ohlc[0]}
+ if(candles&&full.length){const fb=end(full),lv=live[real(asset)?FILES[asset]:COMS[asset-3]];lastP=(hasData(asset)&&when===istToday()&&lv&&lv.ltp>0)?lv.ltp:fb.ohlc[3];lastUp=lastP>=fb.ohlc[0]}
  if(lastP!==null&&lastP>=min&&lastP<=max)line(left,y(lastP),right,y(lastP),lastUp?'#009883':'#df4657',1,[1.5,3]);   // thin dotted line at the last price
  ctx.restore();
  for(let {v,ty,yp} of tags){
@@ -336,12 +338,12 @@ document.addEventListener('click',async e=>{
  case 'minus':count=Math.min(cur.frames[tf].length,Math.ceil(count*1.35));paint();break;
  case 'reset':resetCount();paint();break;
  case 'custom':modal('Visible levels','<p>Choose which references to draw. Zoom out to see levels beyond the visible prices.</p><form id="choose">'+cur.lines.map(l=>'<label class="tick"><span>'+l.name+'</span><input type="checkbox" name="'+l.id+'" '+(!hidden.has(l.id)&&show?'checked':'')+'></label>').join('')+'<button type="submit" class="primary">Apply to chart</button></form>');$('choose').onsubmit=ev=>{ev.preventDefault();let form=new FormData(ev.currentTarget);hidden=new Set(cur.lines.filter(l=>!form.has(l.id)).map(l=>l.id));show=hidden.size<7;closeDlg();render()};break;
- case 'csv':exportFile(markets[asset]+'-'+when+'-levels.csv','market,date,mode,reference,level,lower,upper,visits_5_sessions\n'+cur.lines.map(l=>[markets[asset],when,real(asset)?'market':'simulated',l.name,l.value.toFixed(2),l.low.toFixed(2),l.high.toFixed(2),l.visits.length].join(',')).join('\n'),'text/csv');break;
+ case 'csv':exportFile(markets[asset]+'-'+when+'-levels.csv','market,date,mode,reference,level,lower,upper,visits_5_sessions\n'+cur.lines.map(l=>[markets[asset],when,hasData(asset)?'market':'simulated',l.name,l.value.toFixed(2),l.low.toFixed(2),l.high.toFixed(2),l.visits.length].join(',')).join('\n'),'text/csv');break;
  case 'copyall':{
   let msg=[0,1,2].map(i=>markets[i]+' · '+when+(all[i].provisional?' (provisional)':'')+'\n'+all[i].lines.map(l=>l.name+'  '+fmt(l.value)).join('\n')).join('\n\n');
   try{await navigator.clipboard.writeText(msg);toast('All levels copied')}catch{modal('Copy levels','<label class="field">Select and copy<textarea id="clip" rows="14" readonly>'+safe(msg)+'</textarea></label>');$('clip').select()}break}
  case 'copy':{
-  let msg=[markets[asset]+' · '+when+' · '+(real(asset)?'Market data':'Simulated'),...cur.lines.map(l=>l.name+'  '+fmt(l.value)+(l.id==='CPR'?' ('+fmt(l.low)+' to '+fmt(l.high)+')':''))].join('\n');
+  let msg=[markets[asset]+' · '+when+' · '+(hasData(asset)?'Market data':'Simulated'),...cur.lines.map(l=>l.name+'  '+fmt(l.value)+(l.id==='CPR'?' ('+fmt(l.low)+' to '+fmt(l.high)+')':''))].join('\n');
   try{await navigator.clipboard.writeText(msg);toast('Levels copied')}catch{modal('Copy levels','<label class="field">Select and copy<textarea id="clip" rows="10" readonly>'+safe(msg)+'</textarea></label>');$('clip').select()}break}
  case 'journal':plExport();break;
  }
@@ -360,6 +362,14 @@ async function pollLive(){
   if(any){liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes(),open=![0,6].includes(n.getUTCDay())&&m>=555&&m<=930;$('feed').textContent=(open?'Live · ':'Last price · ')+liveAt+' IST';if(page==='prep'&&all.length){refreshCards();}}
  }catch{live={}}
 }
+// Gold and Crude Oil: completed minutes from Angel One every 30 seconds while the page shows today (the stream draws the forming minute).
+async function pollMcx(){
+ if(page!=='prep'||dragging()||!$('loader').hidden)return;
+ const day=when,tok=loadToken;if(day!==istToday())return;
+ try{let changed=false;for(const ci of [3,4]){if(!db[ci]||!db[ci].mcx)continue;const r=await fetch('api/mcx/'+COMS[ci-3],{cache:'no-store'});if(!r.ok)continue;const j=await r.json();if(when!==day||loadToken!==tok)return;const rows=j.min[day];if(!rows||!rows.length)continue;const f=db[ci].min[day]||[],keep=f.length&&f.at(-1)[0]>rows.at(-1)[0]?[f.at(-1)]:[];if(f.length!==rows.length+keep.length){db[ci].min[day]=rows.concat(keep);changed=true}}
+  if(changed){all=db.map((_,i)=>calc(i,when));cur=all[asset];if(!real(asset))paint()}}catch{}
+}
+setInterval(pollMcx,30000);setTimeout(pollMcx,5000);
 setInterval(pollLive,15000);setTimeout(pollLive,2500);
 
 // Today's completed minutes, stored by the server from Angel One. Only while the prep date is today and the market is open.
@@ -386,7 +396,9 @@ setInterval(pollCandles,10000);setTimeout(pollCandles,4000);
 // Real-time prices and the minute that is still forming, pushed by the server from Angel One's WebSocket (server-sent events).
 const forming={};let tickDirty=false,tickAt=0;
 function onTick(t){
- if(COMS.includes(t.i)){const pv=comPrev[t.i];if(pv>0)live[t.i]={ltp:t.ltp,changePercent:(t.ltp-pv)/pv*100};tickDirty=true;return}
+ if(COMS.includes(t.i)){const pv=comPrev[t.i],ci=3+COMS.indexOf(t.i);if(pv>0)live[t.i]={ltp:t.ltp,changePercent:(t.ltp-pv)/pv*100};
+  if(t.m&&db[ci]&&db[ci].mcx&&t.date){const rows=db[ci].min[t.date]||(db[ci].min[t.date]=[]),k=rows.findIndex(r=>r[0]===t.m[0]);if(k>=0)rows[k]=t.m;else{rows.push(t.m);rows.sort((p,q)=>p[0]-q[0])}}
+  tickDirty=true;return}
  const i=FILES.indexOf(t.i);if(i<0||!all[i])return;
  const prev=all[i].C;
  live[t.i]={ltp:t.ltp,changePercent:prev?(t.ltp-prev)/prev*100:0};liveAt=new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -400,7 +412,7 @@ function onTick(t){
 function flushTicks(){
  if(!tickDirty||dragging()||page!=='prep'||!all.length)return;
  tickDirty=false;
- if(when===istToday())all[asset]=calc(asset,when),cur=all[asset];
+ if(when===istToday()||(!real(asset)&&hasData(asset)))all[asset]=calc(asset,when),cur=all[asset];
  refreshCards();
  $('feed').textContent='Live · '+liveAt+' IST';
  paint()

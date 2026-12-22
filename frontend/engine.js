@@ -1,5 +1,7 @@
 const markets=['NIFTY 50','Bank NIFTY','Sensex','Gold','Crude Oil','Bitcoin'],units=['NSE index','NSE index','BSE index','INR / 10 g','INR / barrel','USD / BTC'];
 const FILES=['NIFTY50','BANKNIFTY','SENSEX'],REAL=FILES.length,real=i=>i<REAL;
+const MCX=['GOLD','CRUDEOIL'];   // cards 3 and 4: real Angel One history when the server could read it, otherwise the labelled sample
+const hasData=i=>i<REAL||!!(db[i]&&db[i].mcx);
 let dates=[],db=[];
 const nf=new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 const fmt=x=>nf.format(x), end=a=>a[a.length-1], signed=x=>(x<0?'−':'+')+fmt(Math.abs(x));
@@ -30,7 +32,8 @@ let range=null,loadedBefore='';
 async function loadData(before){
  const real_=await Promise.all(FILES.map(f=>fetchData(f,before)));
  loadedBefore=before||'';for(const k in levelCache)delete levelCache[k];
- db=[...real_,...[3,4,5].map(i=>mock(i,real_[0]))];
+ const com=await Promise.all(MCX.map(async c=>{try{const r=await fetch('api/mcx/'+c,{cache:'no-store'});if(!r.ok)return null;const j=await r.json();return j.day&&j.day.length>10?j:null}catch{return null}}));
+ db=[...real_,...[3,4].map(i=>{const j=com[i-3];if(!j)return mock(i,real_[0]);const b=before||'9999',min={};for(const k in j.min)if(k<b)min[k]=j.min[k];return {day:j.day.filter(d=>d[0]<b),min,flags:{},mcx:true,contract:j.contract}}),mock(5,real_[0])];
  if(!before){
   // The prep date is the next weekday after the last day with an OFFICIAL record. While today's session runs (or before
   // NSE publishes its close) that is still today, so today's candles can build live under today's levels.
@@ -88,15 +91,15 @@ function structure(days,close){
 function calc(asset,when){
  let data=db[asset],days=data.day.filter(d=>d[0]<when),date=end(days)[0],day=days.map(d=>({date:d[0],ohlc:d.slice(1,5),time:'',flag:d[5]||0}));
  const intraday=interval=>Object.keys(data.min).filter(k=>k<=when).sort().flatMap(k=>{
-  let out=[],buckets=new Map;for(let r of data.min[k]){let g=Math.floor(r[0]/interval);(buckets.get(g)||buckets.set(g,[]).get(g)).push(r)}
-  for(let [g,rows] of [...buckets].sort((x,y)=>x[0]-y[0]))out.push({date:k,time:clock(555+g*interval),ohlc:[rows[0][1],Math.max(...rows.map(r=>r[2])),Math.min(...rows.map(r=>r[3])),end(rows)[4]]});
+  let out=[],buckets=new Map,off=data.mcx?15:0;for(let r of data.min[k]){let g=Math.floor((r[0]+off)/interval);(buckets.get(g)||buckets.set(g,[]).get(g)).push(r)}
+  for(let [g,rows] of [...buckets].sort((x,y)=>x[0]-y[0]))out.push({date:k,time:clock(555-off+g*interval),ohlc:[rows[0][1],Math.max(...rows.map(r=>r[2])),Math.min(...rows.map(r=>r[3])),end(rows)[4]]});
   return out
  });
  const byWeek={};for(let b of day)(byWeek[monday(b.date)]??=[]).push(b)
  let week=Object.entries(byWeek).filter(([key])=>key<monday(when)).map(([key,val])=>({date:key,time:'',ohlc:aggregate(val.map(b=>b.ohlc))}));
  let frames={'1m':intraday(1),'5m':intraday(5),'15m':intraday(15),'1H':intraday(60),'1D':day,'1W':week};
  for(let a of Object.values(frames)){
-  let ema=a[0].ohlc[3];for(let b of a){ema+=(b.ohlc[3]-ema)*2/21;b.ema=ema}
+  if(!a.length)continue;let ema=a[0].ohlc[3];for(let b of a){ema+=(b.ohlc[3]-ema)*2/21;b.ema=ema}
  }
  const prev=day.at(-2).ohlc[3];
  const {H,L,C,wp,bc,tc,P,lines}=buildLevels(day,week);

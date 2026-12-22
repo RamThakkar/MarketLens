@@ -143,3 +143,23 @@ public class CommodityPickerTests
     public void Nothing_is_invented_when_the_master_has_no_match() =>
         Assert.Empty(MarketLens.AngelOne.CommodityPicker.Pick([Row("SILVER", "05JAN2027", "1")], Today));
 }
+
+public class McxTickWindowTests
+{
+    [Fact]
+    public void CommodityMinutesBeforeAndAfterTheIndexSessionAreKept_IndexMinutesStillAreNot()
+    {
+        var t = new MarketLens.Api.LiveTicks();
+        var ist = TimeSpan.FromHours(5.5);
+        // 21:30 IST on a weekday: outside the index session, inside MCX.
+        var evening = new DateTimeOffset(2026, 12, 21, 21, 30, 5, ist);
+        t.OnTick("GOLD", 125000m, evening);
+        t.OnTick("NIFTY50", 25000m, evening);
+        var json = t.Changes(0)!;
+        Assert.Contains("\"i\":\"GOLD\"", json);
+        Assert.Contains("[735,", json);                     // 21:30 is 735 minutes after 09:15
+        Assert.Equal(1, System.Text.RegularExpressions.Regex.Matches(json, "\"m\":\\[").Count);   // NIFTY50 has no forming minute
+        t.OnTick("GOLD", 125010m, new DateTimeOffset(2026, 12, 21, 9, 5, 0, ist));   // the 09:00 MCX open is minute -15 to -1
+        Assert.Contains("[-10,", t.Changes(0)!);
+    }
+}
