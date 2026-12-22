@@ -8,7 +8,7 @@ const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox=
 const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
 let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null,yScale=1,yShift=0;
-let yAuto={min:0,max:1},loadToken=0;
+let yAuto={min:0,max:1},loadToken=0,liveExtra=0;
 let all=[],cur=null,plans=[],memo='',storage=true,observer=null,noticeId;
 try{plans=JSON.parse(localStorage.getItem('ml-plans')||'[]');memo=localStorage.getItem('ml-memo')||''}catch{storage=false}
 const id=()=>asset+'-'+when, getPlan=()=>plans.find(p=>p.key===id());
@@ -122,7 +122,8 @@ function paint(){
   if(end(a).date<when){extra=Math.max(8,Math.min(n,ls.j1-ls.j0+1));blankExtra=true;sessions.push({date:when,j0:n,j1:n+extra-1,blank:true})}
   else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
  }
- let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+extra);
+ if(offset===0)liveExtra=extra;
+ let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+(offset===0?extra:liveExtra));
  let vis=cur.lines.filter(v=>!hidden.has(v.id));
  let l=candles?Math.min(...a.map(x=>x.ohlc[2])):Math.min(...vis.map(v=>v.low)),h=candles?Math.max(...a.map(x=>x.ohlc[1])):Math.max(...vis.map(v=>v.high)),extent=h-l||1;
  let min=l-extent*.075,max=h+extent*.08;
@@ -134,6 +135,7 @@ function paint(){
  // Vertical zoom and shift of the price scale (wheel over the price axis, or drag the chart up and down).
  yAuto={min,max};
 if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=mid-half;max=mid+half}
+ if(drag&&!drag.axis&&drag.fz){const d=yShift-drag.ys;min=drag.fz.min+d;max=drag.fz.max+d}   // while dragging, the price range holds still
  let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
  function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
  function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
@@ -217,14 +219,14 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  function display(j){pointer=Math.min(n-1,Math.max(0,j));const bar=a[pointer];cross={x:x(pointer),y:cross?cross.y:y(bar.ohlc[3])};paint()}
  cv.style.cursor=drag?'grabbing':'crosshair';
  const maxOff=Math.max(0,full.length-n);
- cv.onpointerdown=e=>{drag={x:e.offsetX,y:e.offsetY,off:offset,ys:yShift,sc:yScale,axis:e.offsetX>right};cv.setPointerCapture(e.pointerId);cv.style.cursor=drag.axis?'ns-resize':'grabbing'};
+ cv.onpointerdown=e=>{drag={x:e.offsetX,y:e.offsetY,off:offset,ys:yShift,sc:yScale,axis:e.offsetX>right,sp:spacing,rng:max-min,fz:{min,max}};cv.setPointerCapture(e.pointerId);cv.style.cursor=drag.axis?'ns-resize':'grabbing'};
  cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.style.cursor='crosshair'};
  cv.onpointermove=e=>{
   cross={x:e.offsetX,y:e.offsetY};
   cv.style.cursor=drag?(drag.axis?'ns-resize':'grabbing'):(e.offsetX>right?'ns-resize':'crosshair');
   if(drag){
    if(drag.axis)yScale=Math.max(.15,Math.min(8,drag.sc*Math.exp((e.offsetY-drag.y)*.005)));   // drag the price axis: stretch or squeeze the scale
-   else{const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/spacing)));if(o!==offset)offset=o;yShift=drag.ys+(e.offsetY-drag.y)*(max-min)/(base-top)}
+   else{const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/drag.sp)));if(o!==offset)offset=o;yShift=drag.ys+(e.offsetY-drag.y)*drag.rng/(base-top)}
   }
   paint()
  };
