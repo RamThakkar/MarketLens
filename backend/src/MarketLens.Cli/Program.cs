@@ -85,6 +85,46 @@ try
             return 0;
         }
 
+        // Read-only: which MCX Gold and Crude Oil contracts the instrument master lists, and what history Angel One returns for them. Stores nothing.
+        case "angel-mcx-probe":
+        {
+            using var plain = new HttpClient { Timeout = TimeSpan.FromMinutes(3) };
+            await using var s = await plain.GetStreamAsync(ScripMaster.Url);
+            var rows = await ScripMaster.ReadMcxFuturesAsync(s);
+            var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+            Console.WriteLine($"MCX futures rows in the master: {rows.Count}");
+            foreach (var w in CommodityPicker.Wanted)
+                foreach (var r in rows.Where(r => r.Name == w.MasterName && CommodityPicker.TryParseExpiry(r.Expiry, out var e) && e >= today).OrderBy(r => { CommodityPicker.TryParseExpiry(r.Expiry, out var e); return e; }).Take(4))
+                    Console.WriteLine($"  {w.Code,-9} token {r.Token,-7} {r.Symbol}  expiry {r.Expiry}");
+            var chosen = CommodityPicker.Pick(rows, today);
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+            var (client, _) = MakeAngel(http);
+            foreach (var c in chosen)
+            {
+                Console.WriteLine($"=== {c.Code}  {c.Symbol}  token {c.Token}  expires {c.Expiry:yyyy-MM-dd}");
+                foreach (var q in await client.GetQuotesAsync(new Dictionary<string, string[]> { ["MCX"] = [c.Token] }))
+                    Console.WriteLine($"  quote: ltp {q.Ltp:0.00} open {q.Open:0.00} high {q.High:0.00} low {q.Low:0.00} previous close {q.PreviousClose:0.00} change {q.PercentChange:0.00}%");
+                var nowIst = DateTime.UtcNow.AddHours(5.5);
+                foreach (var (interval, days) in new[] { (AngelInterval.OneMinute, 6), (AngelInterval.FifteenMinute, 40), (AngelInterval.OneDay, 400) })
+                {
+                    try
+                    {
+                        var r = await new AngelHistoryFetcher(client).FetchAsync("MCX", c.Token, interval, nowIst.AddDays(-days).Date, nowIst);
+                        var list = r.Candles.OrderBy(x => x.Start).ToList();
+                        Console.WriteLine($"  {interval,-15} candles {list.Count,6}  requests {r.Chunks}  empty {r.EmptyChunks}  failed {r.Failed.Count}" +
+                            (list.Count > 0 ? $"  first {list[0].Start.ToOffset(CandleValidator.IstOffset):yyyy-MM-dd HH:mm}  last {list[^1].Start.ToOffset(CandleValidator.IstOffset):yyyy-MM-dd HH:mm}" : ""));
+                        if (interval == AngelInterval.OneMinute && list.Count > 0)
+                            foreach (var g in list.GroupBy(x => DateOnly.FromDateTime(x.Start.ToOffset(CandleValidator.IstOffset).DateTime)).TakeLast(4))
+                                Console.WriteLine($"      {g.Key:yyyy-MM-dd}  {g.Count(),4} candles  {g.Min(x => x.Start).ToOffset(CandleValidator.IstOffset):HH:mm} to {g.Max(x => x.Start).ToOffset(CandleValidator.IstOffset):HH:mm}  O {g.First().Open:0.00}  C {g.Last().Close:0.00}");
+                        if (interval == AngelInterval.OneDay)
+                            foreach (var x in list.TakeLast(3)) Console.WriteLine($"      {x.Start.ToOffset(CandleValidator.IstOffset):yyyy-MM-dd}  O {x.Open:0.00} H {x.High:0.00} L {x.Low:0.00} C {x.Close:0.00}");
+                    }
+                    catch (Exception ex) { Console.WriteLine($"  {interval,-15} not available ({ex.GetType().Name}: {(ex.Message.Length > 100 ? ex.Message[..100] : ex.Message)})"); }
+                }
+            }
+            return 0;
+        }
+
         // Fetches one-minute candles and stores them under ANGELONE_1MIN (a separate source from the archive).
         case "angel-candles" when args.Length == 4:
         {

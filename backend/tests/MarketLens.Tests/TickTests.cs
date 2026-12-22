@@ -111,7 +111,7 @@ public class PreOpenObservationTests
 
 public class CommodityPickerTests
 {
-    private static MarketLens.Api.ScripRow Row(string name, string exp, string token, string type = "FUTCOM", string exch = "MCX") =>
+    private static MarketLens.AngelOne.ScripRow Row(string name, string exp, string token, string type = "FUTCOM", string exch = "MCX") =>
         new() { Name = name, Expiry = exp, Token = token, Symbol = name + exp + "FUT", InstrumentType = type, Exchange = exch };
     private static readonly DateOnly Today = new(2026, 12, 22);
 
@@ -125,7 +125,7 @@ public class CommodityPickerTests
             Row("CRUDEOIL", "19JAN2027", "5"), Row("CRUDEOIL", "18DEC2026", "4"), Row("CRUDEOIL", "17FEB2027", "6"),
             Row("GOLD", "05JAN2027", "11", type: "OPTFUT"), Row("GOLD", "05JAN2027", "12", exch: "NSE"),            // not futures on MCX
         };
-        var got = MarketLens.Api.CommodityPicker.Pick(rows, Today);
+        var got = MarketLens.AngelOne.CommodityPicker.Pick(rows, Today);
         Assert.Equal(["GOLD", "CRUDEOIL"], got.Select(c => c.Code));
         Assert.Equal("2", got[0].Token);
         Assert.Equal("5", got[1].Token);
@@ -135,11 +135,11 @@ public class CommodityPickerTests
     [Fact]
     public void A_contract_that_expires_today_is_still_listed_and_unknown_dates_are_ignored()
     {
-        var got = MarketLens.Api.CommodityPicker.Pick([Row("GOLD", "22DEC2026", "1"), Row("CRUDEOIL", "garbage", "2")], Today);
+        var got = MarketLens.AngelOne.CommodityPicker.Pick([Row("GOLD", "22DEC2026", "1"), Row("CRUDEOIL", "garbage", "2")], Today);
         Assert.Equal("GOLD", Assert.Single(got).Code);
     }
 
     [Fact]
     public void Nothing_is_invented_when_the_master_has_no_match() =>
-        Assert.Empty(MarketLens.Api.CommodityPicker.Pick([Row("SILVER", "05JAN2027", "1")], Today));
+        Assert.Empty(MarketLens.AngelOne.CommodityPicker.Pick([Row("SILVER", "05JAN2027", "1")], Today));
 }
