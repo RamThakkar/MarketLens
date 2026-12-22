@@ -105,6 +105,18 @@ api.MapGet("/live/{code}", async (MarketLensDb db, LiveTicks ticks, string code,
     return Results.Text(await FrontendExport.BuildSessionJsonAsync(db, inst, d, ct, ticks.ClosedMinutes(inst.Code, d)), "application/json");
 });
 
+// Pre-open and opening observations with their exchange timestamps. The page uses these (and only these) to judge whether an
+// indicative price has settled; the time this request was served proves nothing about freshness and is not sent.
+api.MapGet("/preopen/{code}", (LiveTicks ticks, string code, string? date) =>
+{
+    var inst = Instrument.Find(code);
+    if (inst is null) return Results.NotFound(new { error = "unknown instrument" });
+    var d = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(5.5));
+    if (date is not null && !DateOnly.TryParseExact(date, "yyyy-MM-dd", out d)) return Results.BadRequest(new { error = "date must be yyyy-MM-dd" });
+    var obs = ticks.Observations(inst.Code, d);
+    return Results.Ok(new { code = inst.Code, date = d.ToString("yyyy-MM-dd"), observations = obs.Select(o => new { t = o.T, p = o.P, st = o.Stamped }) });
+});
+
 // First and last day with an official NIFTY 50 daily record: the range the date picker can offer.
 api.MapGet("/range", async (MarketLensDb db, CancellationToken ct) =>
 {

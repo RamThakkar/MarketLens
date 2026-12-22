@@ -72,7 +72,8 @@ function wireDates(){
 }
 function showPrep(){
  const plan=getPlan();
- return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${dateControls()}<button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ return `<div class="btw heading"><h1>Morning prep</h1><div class="actions">${dateControls()}${typeof briefButton==='function'?briefButton():''}<button class="primary" data-do="plan">${I('pen',17)}${plan?'Review my plan':'Write my plan'}</button></div></div>
+ ${typeof briefPanel==='function'?briefPanel():''}
  <div class="cards">${all.map(card).join('')}</div>
  ${real(asset)&&cur.provisional?'<div class="notice warn"><b>Provisional levels.</b> Some daily values behind these levels come from minute candles or a typed-in close, not from official records. The last minute is not the official close and the archive can miss a spike, so they can differ from your broker chart. Do not draw them until this says Official.</div>':''}
  ${!real(asset)?'<div class="notice">Sample only. These are simulated prices on a common example schedule. No market feed is connected.</div>':''}

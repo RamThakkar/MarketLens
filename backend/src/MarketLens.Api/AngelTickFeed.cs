@@ -77,8 +77,9 @@ public sealed class AngelTickFeed(QuoteService quotes, LiveTicks ticks, ILogger<
             if (price <= 0) continue;
             // A bad exchange time would put the candle in the wrong minute, so fall back to the server clock when it is far off.
             var at = ts > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(ts) : DateTimeOffset.UtcNow;
-            if (Math.Abs((at - DateTimeOffset.UtcNow).TotalMinutes) > 10) at = DateTimeOffset.UtcNow;
-            ticks.OnTick(code, price, at);
+            var stamped = ts > 0 && Math.Abs((at - DateTimeOffset.UtcNow).TotalMinutes) <= 10;
+            if (!stamped) at = DateTimeOffset.UtcNow;
+            ticks.OnTick(code, price, at, stamped);
         }
         if (ws.State == WebSocketState.Open) await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
     }

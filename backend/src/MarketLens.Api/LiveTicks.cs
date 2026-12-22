@@ -12,19 +12,27 @@ public sealed class LiveTicks
         public decimal Ltp; public DateTimeOffset At; public DateOnly Date; public int Idx = -1;
         public decimal O, H, L, C; public long Version;
         public readonly SortedDictionary<int, (decimal O, decimal H, decimal L, decimal C)> Done = new();   // minutes of s.Date that have closed, built from ticks
+        public readonly List<(long T, decimal P, bool Stamped)> Obs = new();   // recent distinct observations with their exchange time
     }
     private readonly ConcurrentDictionary<string, State> _state = new();
     private long _version;
     public long Version => Interlocked.Read(ref _version);
 
     /// <summary>Records one tick. Only ticks inside the regular session (09:15 to 15:29 IST) change the forming candle.</summary>
-    public void OnTick(string code, decimal price, DateTimeOffset exchangeTime)
+    /// <param name="exchangeStamped">false when the exchange time was missing or far off and the server clock was used instead. Such a tick still moves the price shown, but it can never prove freshness.</param>
+    public void OnTick(string code, decimal price, DateTimeOffset exchangeTime, bool exchangeStamped = true)
     {
         var s = _state.GetOrAdd(code, _ => new State());
         lock (s)
         {
             var ist = exchangeTime.ToOffset(CandleValidator.IstOffset);
             s.Ltp = price; s.At = exchangeTime;
+            var ms = exchangeTime.ToUnixTimeMilliseconds();
+            if (s.Obs.Count == 0 || s.Obs[^1].T != ms || s.Obs[^1].P != price)   // the same stamp and price again is a repeat, not a new observation
+            {
+                s.Obs.Add((ms, price, exchangeStamped));
+                if (s.Obs.Count > 1500) s.Obs.RemoveRange(0, s.Obs.Count - 1000);
+            }
             var idx = (int)(ist.TimeOfDay.TotalMinutes - (9 * 60 + 15));
             if (idx >= 0 && idx <= 374)
             {
@@ -48,6 +56,18 @@ public sealed class LiveTicks
         lock (s) return s.Date == date ? s.Done.Select(kv => (kv.Key, kv.Value.O, kv.Value.H, kv.Value.L, kv.Value.C)).ToList() : [];
     }
 
+    /// <summary>The pre-open and opening observations of <paramref name="date"/> (09:00 to 09:16 IST by exchange time), oldest first, for the settled-price check.</summary>
+    public List<(long T, decimal P, bool Stamped)> Observations(string code, DateOnly date)
+    {
+        if (!_state.TryGetValue(code, out var s)) return [];
+        lock (s)
+            return s.Obs.Where(o =>
+            {
+                var ist = DateTimeOffset.FromUnixTimeMilliseconds(o.T).ToOffset(CandleValidator.IstOffset);
+                return DateOnly.FromDateTime(ist.DateTime) == date && ist.TimeOfDay >= new TimeSpan(9, 0, 0) && ist.TimeOfDay < new TimeSpan(9, 16, 0);
+            }).TakeLast(400).ToList();
+    }
+
     /// <summary>JSON for every instrument that changed since <paramref name="since"/>; null when nothing did.</summary>
     public string? Changes(long since)
     {
@@ -59,7 +79,7 @@ public sealed class LiveTicks
                 if (s.Version <= since) continue;
                 static string N(decimal d) => d.ToString("0.00", CultureInfo.InvariantCulture);
                 var m = s.Idx >= 0 ? $",\"date\":\"{s.Date:yyyy-MM-dd}\",\"m\":[{s.Idx},{N(s.O)},{N(s.H)},{N(s.L)},{N(s.C)}]" : "";
-                parts.Add($"{{\"i\":\"{code}\",\"ltp\":{N(s.Ltp)},\"ts\":{s.At.ToUnixTimeMilliseconds()}{m}}}");
+                parts.Add($"{{\"i\":\"{code}\",\"ltp\":{N(s.Ltp)},\"ts\":{s.At.ToUnixTimeMilliseconds()},\"st\":{(s.Obs.Count > 0 && s.Obs[^1].Stamped ? 1 : 0)}{m}}}");
             }
         }
         return parts.Count == 0 ? null : "[" + string.Join(",", parts) + "]";

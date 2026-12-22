@@ -70,3 +70,41 @@ public class ClosedMinuteTests
         Assert.Empty(t.ClosedMinutes("NIFTY50", new DateOnly(2026, 12, 21)));
     }
 }
+
+public class PreOpenObservationTests
+{
+    private static DateTimeOffset At(int h, int m, int s) => new(2026, 12, 22, h, m, s, TimeSpan.FromHours(5.5));
+
+    [Fact]
+    public void Observations_keep_the_exchange_stamp_and_drop_repeats()
+    {
+        var t = new MarketLens.Api.LiveTicks();
+        t.OnTick("NIFTY50", 25570m, At(9, 11, 0));
+        t.OnTick("NIFTY50", 25570m, At(9, 11, 0));      // the same stamp and price again: a repeat
+        t.OnTick("NIFTY50", 25571m, At(9, 11, 20));
+        var o = t.Observations("NIFTY50", new DateOnly(2026, 12, 22));
+        Assert.Equal(2, o.Count);
+        Assert.All(o, x => Assert.True(x.Stamped));
+        Assert.Equal(At(9, 11, 20).ToUnixTimeMilliseconds(), o[1].T);
+    }
+
+    [Fact]
+    public void A_tick_stamped_with_the_server_clock_is_marked_unstamped()
+    {
+        var t = new MarketLens.Api.LiveTicks();
+        t.OnTick("NIFTY50", 25570m, At(9, 11, 0), exchangeStamped: false);
+        Assert.False(Assert.Single(t.Observations("NIFTY50", new DateOnly(2026, 12, 22))).Stamped);
+    }
+
+    [Fact]
+    public void Only_the_asked_date_and_the_pre_open_window_are_returned_and_instruments_stay_apart()
+    {
+        var t = new MarketLens.Api.LiveTicks();
+        t.OnTick("NIFTY50", 25570m, At(9, 11, 0));
+        t.OnTick("NIFTY50", 25580m, At(9, 40, 0));       // after the opening minute: not an observation for the settled check
+        t.OnTick("BANKNIFTY", 60000m, At(9, 11, 5));
+        Assert.Single(t.Observations("NIFTY50", new DateOnly(2026, 12, 22)));
+        Assert.Empty(t.Observations("NIFTY50", new DateOnly(2026, 12, 21)));
+        Assert.Equal(60000m, Assert.Single(t.Observations("BANKNIFTY", new DateOnly(2026, 12, 22))).P);
+    }
+}
