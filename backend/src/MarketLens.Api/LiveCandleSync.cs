@@ -32,8 +32,8 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
             }
             catch (AngelOneException ex)
             {
-                log.LogWarning("Live candle sync failed (transient: {T})", ex.Transient);
-                wait = TimeSpan.FromMinutes(2);   // do not hammer the login after a refusal
+                log.LogWarning("Live candle sync failed (transient: {T}): {Why}", ex.Transient, Short(ex.Message));
+                wait = TimeSpan.FromSeconds(ex.Transient ? 45 : 120);   // back off a little after a refusal
             }
             catch (Exception ex) when (ex is not OperationCanceledException) { log.LogError("Live candle sync failed: {Type}", ex.GetType().Name); }
             try { await Task.Delay(wait, stop); } catch (OperationCanceledException) { }
@@ -42,6 +42,8 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
 
     /// <summary>Clock time in IST with Kind = Unspecified (a DateTimeOffset with a +05:30 offset refuses Kind Utc).</summary>
     public static DateTime IstClock(DateTime nowUtc) => DateTime.SpecifyKind(nowUtc.AddHours(5.5), DateTimeKind.Unspecified);
+
+    private static string Short(string m) => m.Length <= 120 ? m : m[..120];
 
     private async Task SyncAsync(CancellationToken stop)
     {
@@ -53,8 +55,11 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
 
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MarketLensDb>();
+        AngelOneException? firstFailure = null;
         foreach (var inst in Instrument.All)
         {
+          try
+          {
             var last = await db.Candles1m.Where(c => c.Instrument == inst.Code && c.Source == Sources.AngelOneMinute && c.StartUtc >= todayOpenUtc)
                 .MaxAsync(c => (DateTime?)c.StartUtc, stop);
             // Re-read from a few minutes back; minutes already stored are skipped, so this only closes small gaps.
@@ -68,6 +73,9 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
             var res = await new CandleImporter(db).StoreCandlesAsync(inst.Code, Sources.AngelOneMinute, done, stop);
             await db.SaveChangesAsync(stop);
             if (res.Inserted > 0) log.LogInformation("Live candles {Inst}: {N} new minute(s)", inst.Code, res.Inserted);
+          }
+          catch (AngelOneException ex) { firstFailure ??= ex; log.LogWarning("Live candles {Inst} failed: {Why}", inst.Code, Short(ex.Message)); }   // the others still get their turn
         }
+        if (firstFailure is not null) throw firstFailure;
     }
 }
