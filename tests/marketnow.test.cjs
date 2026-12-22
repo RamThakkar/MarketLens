@@ -57,3 +57,16 @@ test('live: the live price is used when present', () => {
   const r = MN.build(base({ live: true, ltp: 25521.5 }));
   assert.match(r.now[0], /NIFTY 50 is at 25,521\.50/);
 });
+
+test('short read: one headline, where price sits, no advice words', () => {
+  const r = MN.build(base({ trend: [{ label: 'Hourly', structure: 'Lower highs & lows', ema: 'Below' }] }));
+  assert.equal(r.summary.tone, 'down');
+  assert.match(r.summary.headline, /^Leaning weak: below the open and below the previous close\.$/);
+  assert.match(r.summary.where, /20 pts above PDL 25,500\.00 {2}· {2}10 pts below BC 25,530\.00/);
+  assert.ok(r.summary.headline.length < 90);
+  assert.doesNotMatch(JSON.stringify(r.summary), /\b(buy|sell|enter|should|recommend|go long|go short)\b/i);
+});
+test('inside the central pivot band reads undecided', () => {
+  const r = MN.build(base({ ltp: 25540, live: true }));
+  assert.equal(r.summary.label, 'Undecided');
+});

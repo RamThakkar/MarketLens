@@ -34,11 +34,11 @@
       for (const l of lv) {
         const tol = l.value * TOUCH;
         if (prev && ((prev.c >= l.value) !== (b.c >= l.value))) {
-          ev.push({ at: b.end, kind: 'cross', level: l.id, text: 'A 5-minute candle closed ' + (b.c >= l.value ? 'at or above ' : 'below ') + l.name + ' ' + f2(l.value) + ' (close ' + f2(b.c) + ', ' + clock(b.start) + '–' + clock(b.end) + ').' });
+          ev.push({ at: b.end, kind: 'cross', level: l.id, short: '5m closed ' + (b.c >= l.value ? 'above ' : 'below ') + l.id + ' ' + f2(l.value), text: 'A 5-minute candle closed ' + (b.c >= l.value ? 'at or above ' : 'below ') + l.name + ' ' + f2(l.value) + ' (close ' + f2(b.c) + ', ' + clock(b.start) + '–' + clock(b.end) + ').' });
         } else if (b.o < l.value && b.c < l.value && b.h >= l.value - tol) {
-          ev.push({ at: b.end, kind: 'reject', level: l.id, text: 'A wick ' + (b.h >= l.value ? 'reached ' : 'came within ' + pts(l.value - b.h) + ' of ') + l.name + ' ' + f2(l.value) + ' from below (high ' + f2(b.h) + ') and the candle closed back below at ' + f2(b.c) + ' (' + clock(b.start) + '–' + clock(b.end) + ').' });
+          ev.push({ at: b.end, kind: 'reject', level: l.id, short: 'Rejected at ' + l.id + ' ' + f2(l.value) + ' from below', text: 'A wick ' + (b.h >= l.value ? 'reached ' : 'came within ' + pts(l.value - b.h) + ' of ') + l.name + ' ' + f2(l.value) + ' from below (high ' + f2(b.h) + ') and the candle closed back below at ' + f2(b.c) + ' (' + clock(b.start) + '–' + clock(b.end) + ').' });
         } else if (b.o > l.value && b.c > l.value && b.l <= l.value + tol) {
-          ev.push({ at: b.end, kind: 'hold', level: l.id, text: 'A wick ' + (b.l <= l.value ? 'reached ' : 'came within ' + pts(b.l - l.value) + ' of ') + l.name + ' ' + f2(l.value) + ' from above (low ' + f2(b.l) + ') and the candle closed back above at ' + f2(b.c) + ' (' + clock(b.start) + '–' + clock(b.end) + ').' });
+          ev.push({ at: b.end, kind: 'hold', level: l.id, short: 'Held ' + l.id + ' ' + f2(l.value) + ' from above', text: 'A wick ' + (b.l <= l.value ? 'reached ' : 'came within ' + pts(b.l - l.value) + ' of ') + l.name + ' ' + f2(l.value) + ' from above (low ' + f2(b.l) + ') and the candle closed back above at ' + f2(b.c) + ' (' + clock(b.start) + '–' + clock(b.end) + ').' });
         }
       }
     }
@@ -80,6 +80,20 @@
     if (g) out.now.push('Last completed 15-minute candle (' + clock(g.start) + '–' + clock(g.end) + ') closed at ' + f2(g.c) + '.');
     for (const t of trend) if (t && t.structure) out.now.push(t.label + ': ' + t.structure.toLowerCase() + ', ' + (t.ema ? t.ema.toLowerCase() + ' the 20 EMA.' : 'no EMA reading.'));
     out.events = timeline(five.done, lv, name).sort((a, b) => b.at - a.at);
+    // The short read: one inference, where price sits, and the latest thing that happened. Everything above is the detail behind it.
+    const aboveClose = Number.isFinite(prevClose) ? price >= prevClose : null, aboveOpen = price >= open;
+    const hourly = trend.find(t => t.label === 'Hourly'), inBand = bcL && tcL && price >= Math.min(bcL.value, tcL.value) && price <= Math.max(bcL.value, tcL.value);
+    const score = (aboveOpen ? 1 : -1) + (aboveClose === null ? 0 : aboveClose ? 1 : -1) + (hourly && hourly.ema ? (/^above/i.test(hourly.ema) ? 1 : -1) : 0);
+    const label = inBand ? 'Undecided' : score >= 2 ? 'Leaning strong' : score <= -2 ? 'Leaning weak' : 'Mixed';
+    const reasons = [aboveOpen ? 'above the open' : 'below the open']; if (aboveClose !== null) reasons.push(aboveClose ? 'above the previous close' : 'below the previous close');
+    const num = n => Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+    out.summary = {
+      label, tone: inBand ? 'mid' : score >= 2 ? 'up' : score <= -2 ? 'down' : 'mid',
+      headline: label + ': ' + (inBand ? 'inside the central pivot band, ' : '') + reasons.join(' and ') + '.',
+      price, where: (below ? num(price - below.value) + ' pts above ' + below.id + ' ' + f2(below.value) : 'no level below') + '  ·  ' + (above ? num(above.value - price) + ' pts below ' + above.id + ' ' + f2(above.value) : 'no level above'),
+      last: out.events[0] ? clock(out.events[0].at) + '  ' + (out.events[0].short || out.events[0].text) : null,
+      trend: trend.map(t => ({ label: t.label, structure: t.structure, ema: t.ema }))
+    };
     return out;
   }
 
