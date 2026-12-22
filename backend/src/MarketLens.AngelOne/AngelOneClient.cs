@@ -142,7 +142,7 @@ public sealed class AngelOneClient(HttpClient http, AngelOneSession session, Ang
                 {
                     var detail = doc is null ? "" : " " + AngelJson.ErrorText(doc.RootElement);
                     doc?.Dispose();
-                    throw new AngelOneException($"HTTP {code}.{detail}".TrimEnd(), transient: code == 429 || code >= 500);
+                    throw new AngelOneException($"HTTP {code}.{detail}".TrimEnd(), transient: code == 429 || code == 403 || code >= 500);
                 }
                 if (doc is null) throw new AngelOneException("The response was not valid JSON.");
                 if (!AngelJson.IsOk(doc.RootElement))

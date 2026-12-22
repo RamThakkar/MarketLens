@@ -16,7 +16,7 @@ public sealed record FetchOutcome(IReadOnlyList<AngelCandle> Candles, IReadOnlyL
 public sealed class AngelHistoryFetcher(AngelOneClient client, Func<TimeSpan, CancellationToken, Task>? delay = null)
 {
     private readonly Func<TimeSpan, CancellationToken, Task> _delay = delay ?? ((t, ct) => Task.Delay(t, ct));
-    public const int MaxAttempts = 3;
+    public const int MaxAttempts = 4;
 
     public async Task<FetchOutcome> FetchAsync(string exchange, string symbolToken, string interval,
         DateTime fromIst, DateTime toIst, int? maxDays = null, CancellationToken ct = default)
@@ -48,7 +48,7 @@ public sealed class AngelHistoryFetcher(AngelOneClient client, Func<TimeSpan, Ca
                 {
                     reason = ex.Message;
                     if (!ex.Transient || attempt == MaxAttempts) break;
-                    await _delay(TimeSpan.FromSeconds(Math.Pow(2, attempt - 1)), ct);   // 1 s, 2 s
+                    await _delay(TimeSpan.FromSeconds(ex.Message.StartsWith("HTTP 403") ? 10 * attempt : Math.Pow(2, attempt - 1)), ct);   // a 403 is usually a rate limit: wait 10, 20, 30 s
                 }
             }
             if (!done) failed.Add(new FailedRange(start, end, reason));

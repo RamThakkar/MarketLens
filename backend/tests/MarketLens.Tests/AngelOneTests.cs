@@ -220,7 +220,7 @@ public class AngelOneTests
     public async Task A_chunk_that_keeps_failing_is_reported_and_the_other_chunks_survive()
     {
         var n = 0;
-        var (client, _, _) = Build((_, _) => ++n == 2 || n == 3 || n == 4   // second chunk fails on all 3 attempts
+        var (client, _, _) = Build((_, _) => ++n is >= 2 and <= 5   // second chunk fails on all 4 attempts
             ? Json("", HttpStatusCode.InternalServerError) : Json(Rows));
         var f = new AngelHistoryFetcher(client, (_, _) => Task.CompletedTask);
         var o = await f.FetchAsync("NSE", "99926000", AngelInterval.OneMinute, new(2026, 10, 1), new(2026, 12, 10));
@@ -230,6 +230,18 @@ public class AngelOneTests
         Assert.Contains("HTTP 500", failed.Reason);
         Assert.False(o.Complete);
         Assert.NotEmpty(o.Candles);                                // chunks 1 and 3 were kept
+    }
+
+    [Fact]
+    public async Task A_403_is_retried_with_a_longer_pause_because_it_is_usually_a_rate_limit()
+    {
+        var n = 0;
+        var delays = new List<TimeSpan>();
+        var (client, _, _) = Build((_, _) => ++n == 1 ? Json("", HttpStatusCode.Forbidden) : Json(Rows));
+        var f = new AngelHistoryFetcher(client, (t, _) => { delays.Add(t); return Task.CompletedTask; });
+        var o = await f.FetchAsync("NSE", "99926000", AngelInterval.OneMinute, new(2026, 12, 21), new(2026, 12, 22));
+        Assert.True(o.Complete);
+        Assert.Equal(TimeSpan.FromSeconds(10), Assert.Single(delays));
     }
 
     [Fact]
