@@ -148,7 +148,7 @@ function paint(){
  if(timed&&offset===0){
   const ls=sessions.at(-1),per=Math.ceil((real(asset)?375:870)/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15));
   if(end(a).date<when){extra=Math.max(8,Math.min(n,ls.j1-ls.j0+1));blankExtra=true;sessions.push({date:when,j0:n,j1:n+extra-1,blank:true})}
-  else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));if(!real(asset))extra=Math.min(extra,Math.max(6,Math.round(n*.15)));ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
+  else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));if(!real(asset))extra=Math.min(extra,3);ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
  }
  if(offset===0)liveExtra=extra;
  let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+(offset===0?extra:liveExtra));
