@@ -380,3 +380,19 @@ function startStream(){
  es.onmessage=e=>{try{for(const t of JSON.parse(e.data))onTick(t)}catch{}};   // the browser reconnects by itself after a drop
 }
 setInterval(flushTicks,500);startStream();
+
+// Browser tab: the NIFTY 50 price with an arrow, green when it is up on the previous close and red when it is down.
+// A tab title cannot hold colour, so the colour is carried by the tab icon (a coloured arrow), the way TradingView does it.
+const tabIcon=document.querySelector('link[rel="icon"][type="image/svg+xml"]'),tabIco=document.querySelector('link[rel="icon"][sizes]'),tabDefault=tabIcon?.getAttribute('href');
+let tabLast='';
+function tabUpdate(){
+ const q=live.NIFTY50;
+ if(!q||!(q.ltp>0)){if(tabLast){document.title='MarketLens · Morning prep';tabIcon?.setAttribute('href',tabDefault);if(tabIco&&!tabIco.isConnected)document.head.append(tabIco);tabLast=''}return}
+ const up=q.changePercent>0,down=q.changePercent<0,color=up?'#0f9d58':down?'#d93025':'#6b7685',arrow=up?'▲':down?'▼':'●';
+ const key=arrow+q.ltp.toFixed(2);if(key===tabLast)return;tabLast=key;
+ const shape=up?'<path d="M32 10 56 52H8Z"/>':down?'<path d="M32 54 8 12h48Z"/>':'<circle cx="32" cy="32" r="20"/>';
+ tabIcon?.setAttribute('href','data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#fff"/><g fill="'+color+'">'+shape+'</g></svg>'));
+ tabIco?.remove();   // the .ico would win over the coloured arrow in some browsers
+ document.title=arrow+' '+q.ltp.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+' NIFTY 50';
+}
+setInterval(tabUpdate,1000);
