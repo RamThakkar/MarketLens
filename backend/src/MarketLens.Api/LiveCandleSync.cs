@@ -40,10 +40,13 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
         }
     }
 
+    /// <summary>Clock time in IST with Kind = Unspecified (a DateTimeOffset with a +05:30 offset refuses Kind Utc).</summary>
+    public static DateTime IstClock(DateTime nowUtc) => DateTime.SpecifyKind(nowUtc.AddHours(5.5), DateTimeKind.Unspecified);
+
     private async Task SyncAsync(CancellationToken stop)
     {
         var client = await quotes.ClientAsync(stop);
-        var nowIst = DateTime.UtcNow.AddHours(5.5);
+        var nowIst = IstClock(DateTime.UtcNow);
         var minuteStartIst = new DateTime(nowIst.Year, nowIst.Month, nowIst.Day, nowIst.Hour, nowIst.Minute, 0);
         var todayOpenIst = nowIst.Date.AddHours(9).AddMinutes(15);
         var todayOpenUtc = new DateTimeOffset(todayOpenIst, CandleValidator.IstOffset).UtcDateTime;
@@ -55,8 +58,9 @@ public sealed class LiveCandleSync(IServiceScopeFactory scopes, QuoteService quo
             var last = await db.Candles1m.Where(c => c.Instrument == inst.Code && c.Source == Sources.AngelOneMinute && c.StartUtc >= todayOpenUtc)
                 .MaxAsync(c => (DateTime?)c.StartUtc, stop);
             // Re-read from a few minutes back; minutes already stored are skipped, so this only closes small gaps.
-            var from = last is null ? todayOpenIst : DateTime.SpecifyKind(last.Value, DateTimeKind.Utc).AddHours(5.5).AddMinutes(-3);
+            var from = last is null ? todayOpenIst : IstClock(DateTime.SpecifyKind(last.Value, DateTimeKind.Utc)).AddMinutes(-3);
             if (from < todayOpenIst) from = todayOpenIst;
+            if (minuteStartIst <= from) continue;   // nothing can have completed yet (first minute of the session)
             var r = await client.GetCandlesAsync(inst.Exchange, inst.AngelOneToken, AngelInterval.OneMinute, from, minuteStartIst, stop);
             var done = r.Candles.Where(c => CandleValidator.ToIst(c.Start).DateTime < minuteStartIst)
                 .Select(c => new Candle1m(c.Start, c.Open, c.High, c.Low, c.Close, c.Volume)).ToList();

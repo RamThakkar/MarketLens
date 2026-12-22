@@ -40,3 +40,17 @@ public class TickTests
         Assert.Null(t.Changes(t.Version));
     }
 }
+
+public class LiveSyncClockTests
+{
+    [Fact]
+    public void The_ist_clock_can_be_turned_into_a_datetimeoffset_with_the_ist_offset()
+    {
+        // This threw ArgumentException while the clock kept Kind = Utc, so the live sync never stored a candle.
+        var now = MarketLens.Api.LiveCandleSync.IstClock(new DateTime(2026, 12, 22, 4, 43, 0, DateTimeKind.Utc));
+        Assert.Equal(DateTimeKind.Unspecified, now.Kind);
+        Assert.Equal(new DateTime(2026, 12, 22, 10, 13, 0), now);
+        var open = new DateTimeOffset(now.Date.AddHours(9).AddMinutes(15), MarketLens.Core.CandleValidator.IstOffset);
+        Assert.Equal(new DateTime(2026, 12, 22, 3, 45, 0), open.UtcDateTime);
+    }
+}
