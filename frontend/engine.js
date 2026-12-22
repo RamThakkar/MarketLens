@@ -54,7 +54,9 @@ function buildLevels(day,week){
  ['CPR','Central pivot (P)',P,'#2f70ce','Average of the previous high, low and close. The shaded band runs from the bottom pivot to the top pivot.'],
  ['BC','Bottom pivot (BC)',bc,'#2f70ce','Lower edge of the central pivot range: the midpoint of the previous high and low'],
  ['S1','Support 1',levels.S1,'#048774','2 × daily pivot − previous high'],
- ['PDL','Previous low',L,'#048774','Lowest price of the previous session']
+ ['PDL','Previous low',L,'#048774','Lowest price of the previous session'],
+ ['PWH','Previous week high',high,'#7750c9','Highest price of the last completed week (Monday to Friday)'],
+ ['PWL','Previous week low',low,'#7750c9','Lowest price of the last completed week (Monday to Friday)']
  ].map(([id,name,value,color,formula])=>({id,name,value,color,formula,low:id==='CPR'?bc:value,high:id==='CPR'?tc:value})).sort((a,b)=>b.value-a.value);
  return {H,L,C,wp,bc,tc,P,lines}
 }

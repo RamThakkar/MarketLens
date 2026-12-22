@@ -142,7 +142,7 @@ test('every preparation view use only prior candles and completed weeks', () => 
   for (const when of engine.dates) {
     for (let asset=0; asset<6; asset++) {
       const result = engine.calc(asset,when);
-      assert.equal(result.lines.length, 9);
+      assert.equal(result.lines.length, 11);   // the 9 pivot levels plus previous week high and low
       assert.equal(Object.keys(result.frames).length, 6);
       assert.ok(result.date < when);
       assert.ok(result.frames['1W'].at(-1).date < engine.monday(when));
@@ -187,4 +187,11 @@ test('22 December levels come from the 21 December official closes, and Sensex i
   assert.equal(sensex.C, 83277.82);
   assert.equal(round(sensex.wp), 83861.85);
   assert.equal(sensex.provisional, 2);
+});
+
+test('previous week high and low come from the last completed week', () => {
+  const r = engine.calc(0, engine.dates[0]);
+  const wk = r.frames['1W'].at(-1).ohlc;
+  assert.equal(r.lines.find(l => l.id === 'PWH').value, wk[1]);
+  assert.equal(r.lines.find(l => l.id === 'PWL').value, wk[2]);
 });
