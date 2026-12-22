@@ -127,7 +127,7 @@ const ctx = vm.createContext({fetch: async url => {
 }});
 for (const file of scripts) {
   const script = new vm.Script(readFileSync(join(frontend,file),'utf8'), {filename:file});
-  if (file !== 'app.js' && file !== 'plan-ui.js') script.runInContext(ctx);   // these two need a real page
+  if (file !== 'app.js' && file !== 'plan-ui.js' && file !== 'market-now-ui.js') script.runInContext(ctx);   // these two need a real page
 }
 let engine;
 before(async () => {

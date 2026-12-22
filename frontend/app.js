@@ -81,6 +81,7 @@ function showPrep(){
  <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
  <div class="btw chartfoot"><span id="range"></span><button data-do="source" class="linky">${I('info',15)}Data notes</button></div></section>
  <section class="panel levels" id="levels">${levels()}</section></div>
+ ${typeof marketNowPanel==='function'?marketNowPanel():''}
  ${planPanel()}
  <div class="grid lower"><section class="panel pad"><div class="btw"><h2>Trend context</h2><button class="linky" data-do="trend">${I('info',15)}Method</button></div>
  <div class="contexts">${[['1W','Weekly'],['1D','Daily'],['1H','Hourly']].map(([k,v])=>{let c=context(cur.frames[k]);return '<button data-tf="'+k+'"><small>'+v+'</small><span>'+c[0]+'</span><small>'+c[1]+' 20 EMA</small></button>'}).join('')}</div></section>
