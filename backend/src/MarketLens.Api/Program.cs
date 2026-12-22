@@ -97,12 +97,12 @@ api.MapGet("/stream", async (HttpContext http, LiveTicks ticks, CancellationToke
 });
 
 // The completed minutes of one session, for the live chart.
-api.MapGet("/live/{code}", async (MarketLensDb db, string code, string? date, CancellationToken ct) =>
+api.MapGet("/live/{code}", async (MarketLensDb db, LiveTicks ticks, string code, string? date, CancellationToken ct) =>
 {
     var inst = Instrument.Find(code);
     if (inst is null) return Results.NotFound(new { error = "unknown instrument" });
     if (!DateOnly.TryParseExact(date, "yyyy-MM-dd", out var d)) return Results.BadRequest(new { error = "date must be yyyy-MM-dd" });
-    return Results.Text(await FrontendExport.BuildSessionJsonAsync(db, inst, d, ct), "application/json");
+    return Results.Text(await FrontendExport.BuildSessionJsonAsync(db, inst, d, ct, ticks.ClosedMinutes(inst.Code, d)), "application/json");
 });
 
 // First and last day with an official NIFTY 50 daily record: the range the date picker can offer.

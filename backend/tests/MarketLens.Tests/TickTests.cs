@@ -54,3 +54,19 @@ public class LiveSyncClockTests
         Assert.Equal(new DateTime(2026, 12, 22, 3, 45, 0), open.UtcDateTime);
     }
 }
+
+public class ClosedMinuteTests
+{
+    [Fact]
+    public void A_minute_that_closes_is_kept_for_the_chart_even_if_the_data_feed_misses_it()
+    {
+        var t = new MarketLens.Api.LiveTicks();
+        var ist = TimeSpan.FromHours(5.5);
+        DateTimeOffset At(int h, int m, int s) => new(2026, 12, 22, h, m, s, ist);
+        t.OnTick("NIFTY50", 100m, At(9, 15, 2)); t.OnTick("NIFTY50", 105m, At(9, 15, 30)); t.OnTick("NIFTY50", 99m, At(9, 15, 50));
+        t.OnTick("NIFTY50", 101m, At(9, 16, 1));
+        var closed = Assert.Single(t.ClosedMinutes("NIFTY50", new DateOnly(2026, 12, 22)));
+        Assert.Equal((0, 100m, 105m, 99m, 99m), closed);
+        Assert.Empty(t.ClosedMinutes("NIFTY50", new DateOnly(2026, 12, 21)));
+    }
+}

@@ -47,13 +47,17 @@ public static class FrontendExport
     }
 
     /// <summary>One session's completed minutes as [index,o,h,l,c], one row per minute (Angel One first). Used by the live chart.</summary>
-    public static async Task<string> BuildSessionJsonAsync(MarketLensDb db, Instrument inst, DateOnly day, CancellationToken ct = default)
+    public static async Task<string> BuildSessionJsonAsync(MarketLensDb db, Instrument inst, DateOnly day, CancellationToken ct = default,
+        IEnumerable<(int Idx, decimal O, decimal H, decimal L, decimal C)>? fill = null)
     {
         static string N(decimal d) => d.ToString("0.00", CultureInfo.InvariantCulture);
         var start = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), CandleValidator.IstOffset).UtcDateTime;
         var rows = CandleMerge.OnePerMinute(await db.Candles1m
             .Where(x => x.Instrument == inst.Code && x.StartUtc >= start && x.StartUtc < start.AddDays(1)).ToListAsync(ct));
-        var cells = rows.Select(x => $"[{(int)(x.StartUtc.AddHours(5.5).TimeOfDay.TotalMinutes - (9 * 60 + 15))},{N(x.Open)},{N(x.High)},{N(x.Low)},{N(x.Close)}]");
-        return $"{{\"instrument\":\"{inst.Code}\",\"date\":\"{day:yyyy-MM-dd}\",\"min\":[{string.Join(",", cells)}]}}";
+        var cells = rows.ToDictionary(x => (int)(x.StartUtc.AddHours(5.5).TimeOfDay.TotalMinutes - (9 * 60 + 15)),
+            x => $"[{(int)(x.StartUtc.AddHours(5.5).TimeOfDay.TotalMinutes - (9 * 60 + 15))},{N(x.Open)},{N(x.High)},{N(x.Low)},{N(x.Close)}]");
+        // A minute stored by nobody yet (the data feed was refused for a moment) is filled from the live ticks, so the chart has no hole.
+        foreach (var f in fill ?? []) cells.TryAdd(f.Idx, $"[{f.Idx},{N(f.O)},{N(f.H)},{N(f.L)},{N(f.C)}]");
+        return $"{{\"instrument\":\"{inst.Code}\",\"date\":\"{day:yyyy-MM-dd}\",\"min\":[{string.Join(",", cells.OrderBy(k => k.Key).Select(k => k.Value))}]}}";
     }
 }

@@ -11,6 +11,7 @@ public sealed class LiveTicks
     {
         public decimal Ltp; public DateTimeOffset At; public DateOnly Date; public int Idx = -1;
         public decimal O, H, L, C; public long Version;
+        public readonly SortedDictionary<int, (decimal O, decimal H, decimal L, decimal C)> Done = new();   // minutes of s.Date that have closed, built from ticks
     }
     private readonly ConcurrentDictionary<string, State> _state = new();
     private long _version;
@@ -28,11 +29,23 @@ public sealed class LiveTicks
             if (idx >= 0 && idx <= 374)
             {
                 var date = DateOnly.FromDateTime(ist.DateTime);
-                if (date != s.Date || idx != s.Idx) { s.Date = date; s.Idx = idx; s.O = s.H = s.L = s.C = price; }
+                if (date != s.Date) s.Done.Clear();
+                if (date != s.Date || idx != s.Idx)
+                {
+                    if (date == s.Date && s.Idx >= 0) s.Done[s.Idx] = (s.O, s.H, s.L, s.C);   // the minute that just closed
+                    s.Date = date; s.Idx = idx; s.O = s.H = s.L = s.C = price;
+                }
                 else { s.H = Math.Max(s.H, price); s.L = Math.Min(s.L, price); s.C = price; }
             }
             s.Version = Interlocked.Increment(ref _version);
         }
+    }
+
+    /// <summary>Minutes of <paramref name="date"/> that closed while the feed was running, built from ticks. Display only: never stored as data.</summary>
+    public List<(int Idx, decimal O, decimal H, decimal L, decimal C)> ClosedMinutes(string code, DateOnly date)
+    {
+        if (!_state.TryGetValue(code, out var s)) return [];
+        lock (s) return s.Date == date ? s.Done.Select(kv => (kv.Key, kv.Value.O, kv.Value.H, kv.Value.L, kv.Value.C)).ToList() : [];
     }
 
     /// <summary>JSON for every instrument that changed since <paramref name="since"/>; null when nothing did.</summary>

@@ -351,7 +351,7 @@ async function pollCandles(){
  }catch{}
 }
 function dragging(){return !!drag}
-setInterval(pollCandles,20000);setTimeout(pollCandles,4000);
+setInterval(pollCandles,10000);setTimeout(pollCandles,4000);
 
 // Real-time prices and the minute that is still forming, pushed by the server from Angel One's WebSocket (server-sent events).
 const forming={};let tickDirty=false,tickAt=0;
