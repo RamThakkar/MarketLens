@@ -146,7 +146,7 @@ function paint(){
  if(timed&&offset===0){
   const ls=sessions.at(-1),per=Math.ceil((real(asset)?375:870)/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15));
   if(end(a).date<when){extra=Math.max(8,Math.min(n,ls.j1-ls.j0+1));blankExtra=true;sessions.push({date:when,j0:n,j1:n+extra-1,blank:true})}
-  else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
+  else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));if(!real(asset))extra=Math.min(extra,Math.max(6,Math.round(n*.15)));ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
  }
  if(offset===0)liveExtra=extra;
  let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+(offset===0?extra:liveExtra));
@@ -315,7 +315,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const p=b.dataset,act=p.do;
  if(p.page){page=p.page;zoom=false;focus='';render();window.scrollTo(0,0);return}
- if(p.asset!==undefined){asset=+p.asset;cur=all[asset];focus='';let scroll=document.querySelector('.cards').scrollLeft;render();document.querySelector('.cards').scrollLeft=scroll;return}
+ if(p.asset!==undefined){asset=+p.asset;cur=all[asset];focus='';resetCount();let scroll=document.querySelector('.cards').scrollLeft;render();document.querySelector('.cards').scrollLeft=scroll;return}
  if(p.tf){tf=p.tf;resetCount();setChart();if(b.closest('.contexts'))$('chartcard').scrollIntoView({block:'nearest'});return}
  if(p.line){details(p.line);return}
  if(p.toggle){if(hidden.has(p.toggle)){hidden.delete(p.toggle);show=true}else hidden.add(p.toggle);focus='';closeDlg();render();return}
