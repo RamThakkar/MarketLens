@@ -86,3 +86,5 @@ div.field{display:block;margin:17px 0 0;font-weight:600;font-size:.91rem}.field>
 .asset .chg{white-space:nowrap}
 .asset .chg{font-size:.78rem;letter-spacing:-.01em}
 .asset .spark{width:30%;opacity:.9}
+
+.lkey{display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 16px 0;font-size:.78rem;color:#55677d}.lkey span{display:inline-flex;align-items:center;gap:6px;cursor:help}.lkey i{width:22px;border-top:2.5px solid var(--t)}.lkey b{font-weight:600;color:#33465b}#plot{touch-action:none}

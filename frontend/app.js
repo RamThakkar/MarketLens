@@ -8,8 +8,8 @@ const I=(n,s=18)=>'<svg aria-hidden="true" width="'+s+'" height="'+s+'" viewBox=
 const $=id=>document.getElementById(id),safe=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=(name,action,label)=>'<button type="button" class="icon" aria-label="'+label+'" title="'+label+'" data-do="'+action+'">'+I(name)+'</button>';
 const COMS=['GOLD','CRUDEOIL'],comPrev={},comInfo={};   // MCX Gold and Crude Oil live prices (cards 3 and 4); their charts stay simulated
-let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,offset=0,cross=null,drag=null,yScale=1,yShift=0;
-let yAuto={min:0,max:1},loadToken=0,liveExtra=0;
+let live={},liveAt='',asset=0,when='',page='prep',tf='15m',count=44,ema=true,candles=true,show=true,hidden=new Set,focus='',zoom=false,cross=null,drag=null,yScale=1,yShift=0;
+let yAuto={min:0,max:1},loadToken=0;
 let all=[],cur=null,plans=[],memo='',storage=true,observer=null,noticeId;
 try{plans=JSON.parse(localStorage.getItem('ml-plans')||'[]');memo=localStorage.getItem('ml-memo')||''}catch{storage=false}
 const id=()=>asset+'-'+when, getPlan=()=>plans.find(p=>p.key===id());
@@ -61,6 +61,10 @@ function dateControls(){
 }
 // A prep date after the last stored session has no candles of its own: show the levels alone on an empty chart
 function autoCandles(){candles=true}
+// The date whose levels a market shows. After the NSE/BSE close the page moves on to the next trading day, but Gold and Crude
+// are still trading until 23:30, so for them "tomorrow" stays today until their own session is over.
+function mcxOpen(){const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes();return ![0,6].includes(n.getUTCDay())&&m>=540&&m<1415}
+function ew(i){return real(i)||!db[i]||!db[i].mcx?when:(when>istToday()&&mcxOpen()?istToday():when)}
 function istToday(){return new Date(Date.now()+19800000).toISOString().slice(0,10)}
 function nextDay(v){const d=new Date(v+'T00:00Z');d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10)}
 function busy(on){const l=$('loader');if(l)l.hidden=!on;const g=$('go');if(g){g.disabled=on;g.textContent=on?'Loading…':'Go'}document.body.classList.toggle('loading',on)}
@@ -74,7 +78,7 @@ async function setWhen(v){
  try{
   if(v>=(dates[dates.length-1]||'9')&&dates.includes(v)){if(loadedBefore)await loadData()}
   else await loadData(nextDay(v))
-  when=v;autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[asset];offset=0
+  when=v;autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];vp=null
  }catch{toast('No data for that date')}
  render();busy(false)
 }
@@ -86,8 +90,10 @@ function wireDates(){
 // Say why a date shows no candles, instead of leaving an empty chart.
 function noDataNote(){
  if(!hasData(asset)||!db[asset])return '';
- if(((db[asset].min||{})[when]||[]).length)return '';
- if(!real(asset)){const dw=new Date(when+'T00:00Z').getUTCDay();return dw===0||dw===6?'Weekend: MCX is closed on '+dateStr(when)+'. The chart shows the latest sessions; the levels are those that would apply to the next one.':'No minute candles for '+markets[asset]+' on '+dateStr(when)+'. Angel One keeps only about the last ten days of one-minute candles for a contract, so older dates show the daily record and levels only.'}
+ const wh=ew(asset);
+ if(((db[asset].min||{})[wh]||[]).length)return '';
+ if(wh>istToday()&&wh===when&&(real(asset)||!mcxOpen()))return dateStr(wh)+': these levels are worked out from the last completed session. Candles will appear when the market opens.';
+ if(!real(asset)){const dw=new Date(wh+'T00:00Z').getUTCDay();return dw===0||dw===6?'Weekend: MCX is closed on '+dateStr(wh)+'. The chart shows the latest sessions; the levels are those that would apply to the next one.':'No minute candles for '+markets[asset]+' on '+dateStr(wh)+'. Angel One keeps only about the last ten days of one-minute candles for a contract, so older dates show the daily record and levels only.'}
  const dow=new Date(when+'T00:00Z').getUTCDay(),name=markets[asset],ex=asset===2?'BSE':'NSE';
  if(dow===0||dow===6)return 'Weekend: the '+ex+' is closed on '+dateStr(when)+'. The chart is empty; the levels are those that would apply to the next session.';
  if(typeof PlanBrief!=='undefined'&&!PlanBrief.tradingDay(FILES[asset],when).ok)return dateStr(when)+' is listed as an exchange holiday, so there are no candles. The levels shown would apply to the next session.';
@@ -107,6 +113,7 @@ function showPrep(){
  <div class="grid"><section class="panel chartcard" id="chartcard"><div class="charttop btw"><div><h2>${markets[asset]} <span class="badge">${real(asset)?(cur.provisional?'Provisional':'Official')+' daily':hasData(asset)?'MCX futures':'Simulated'} · ${units[asset]}</span></h2><p class="sm">Prev. close <b>${fmt(cur.C)}</b> &nbsp;<span class="${cur.C>=cur.prev?'pos':'neg'}">${signed(cur.C-cur.prev)} (${signed((cur.C/cur.prev-1)*100)}%)</span></p>${planLine()}</div><div class="tools"><div class="seg" id="seg">${frameBtns()}</div>${icon('expand','expand','Expand chart')}</div></div>
  <div class="ind"><button class="flag" data-do="ema" style="color:#3469d4">${I('wave',16)}20 EMA</button><button class="flag" data-do="candles">${I('levels',16)}Candles</button><button class="flag" data-do="levels">${I('levels',16)}Levels</button><span class="spacer"></span>${icon('minus','minus','Zoom out')}${icon('plus','plus','Zoom in')}${icon('reset','reset','Reset view')}</div>
  <div id="view" class="view"><canvas id="plot" aria-label="Price candles. Use the left and right arrow keys to examine values." tabindex="0"></canvas><div id="hint" class="hint" hidden></div></div>
+ <div class="lkey" aria-label="Colour code for the level lines">${KEY.map(k=>'<span title="'+k[2]+'"><i style="--t:'+k[0]+';border-top-style:'+k[3]+'"></i><b>'+k[1]+'</b></span>').join('')}</div>
  <div class="btw chartfoot"><span id="range"></span><button data-do="source" class="linky">${I('info',15)}Data notes</button></div></section>
  <section class="panel levels" id="levels">${levels()}</section></div>
  ${typeof marketNowPanel==='function'?marketNowPanel():''}
@@ -135,23 +142,65 @@ function setChart(){
  for(let [name,yes] of [['ema',ema],['candles',candles],['levels',show]]){let t=b.querySelector('[data-do="'+name+'"]');t.classList.toggle('off',!yes);t.setAttribute('aria-pressed',yes)}
  paint()
 }
+// Viewport state. vp is null until the user pans or zooms (then the default view is computed on every paint); afterwards it holds
+// bw (pixels per bar) and ro (empty bars right of the newest bar), n (bar count when it was last drawn).
+let vp=null,vpLim={roMin:0,roMax:0,bwMin:.3,bwMax:60},vpNow=null,ptrs=new Map,pinch=null,inertia=0;
+function autoVp(full,Wr,timed,wh){
+ const N=full.length,n=Math.min(count,N);let extra=1;
+ if(timed){
+  const per=Math.ceil((real(asset)?375:870)/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15)),ed=full[N-1].date;let tail=0;
+  for(let k=N-1;k>=Math.max(0,N-n)&&full[k].date===ed;k--)tail++;
+  if(ed<wh)extra=Math.max(8,Math.min(n,tail));
+  else if(ed===wh&&wh===istToday()){extra=Math.max(0,per-tail);if(!real(asset))extra=Math.min(extra,3)}   // the rest of today's session stays empty, like TradingView
+  else extra=0
+ }
+ return {bw:Wr/(n+extra),ro:extra}
+}
+function stopInertia(){if(inertia){cancelAnimationFrame(inertia);inertia=0}}
+function startInertia(v){
+ if(!vp||Math.abs(v)<.25)return;let last=performance.now();
+ const step=t=>{if(!vp){inertia=0;return}const dt=Math.min(40,t-last);last=t;vp.ro-=v*dt/vp.bw;v*=Math.pow(.93,dt/16);paint();
+  inertia=Math.abs(v)>.03&&vp.ro>vpLim.roMin+1e-3&&vp.ro<vpLim.roMax-1e-3?requestAnimationFrame(step):0};
+ inertia=requestAnimationFrame(step)
+}
+// Zoom from the +/- buttons and the keyboard: the newest candle stays put while the live edge is visible, otherwise the centre stays.
+function zoomBy(f){
+ if(!vpNow)return;stopInertia();vp=vp||{bw:vpNow.bw,ro:vpNow.ro,n:vpNow.N};
+ const {bw,ro,N,R,left}=vpNow,bw2=Math.max(vpLim.bwMin,Math.min(vpLim.bwMax,bw*f));
+ if(ro>=0){vp.bw=bw2;vp.ro=(ro+.5)*bw/bw2-.5}
+ else{const px=(left+R)/2,g=N-1+ro+.5-(R-px)/bw;vp.bw=bw2;vp.ro=(R-px)/bw2-(N-1-g)-.5}
+ paint()
+}
+// The colour code of the level lines. Colour = what the line is, so it can be learned once: red above (resistance, previous high),
+// green below (support, previous low), blue = the central pivot range, purple = weekly, grey = previous close, olive = past turning zones.
+const dashOf=v=>['PDH','PDL','PDC','R1','S1'].includes(v.id)?[]:v.id.startsWith('SR')?[2,3]:[8,3];   // previous-day lines solid, pivots dense dashes, swing zones dotted
+const KEY=[['#c25346','Red · R1, PDH','Resistance 1 and previous high (R1, PDH)','solid'],['#048774','Green · S1, PDL','Support 1 and previous low (S1, PDL)','solid'],['#2f70ce','Blue · TC, CPR, BC','Pivot range: top, central and bottom pivot (TC, CPR, BC)','dashed'],['#7750c9','Purple · WP, PWH, PWL','Weekly: weekly pivot, previous week high and low (WP, PWH, PWL)','dashed'],['#47566c','Grey · PDC','Previous close (PDC)','solid'],['#6f8a3d','Olive · S/R','Historical price-action zones (S/R)','dotted']];
 function paint(){
  if(page!=='prep')return;
  let box=$('view'),cv=$('plot'),ctx=cv.getContext('2d'),W=box.clientWidth,H=box.clientHeight,r=Math.min(window.devicePixelRatio||1,2.5),mobile=W<550;
  if(!W||!H)return;
  cv.width=W*r;cv.height=H*r;ctx.scale(r,r);
- let full=cur.frames[tf],n=Math.min(count,full.length),dr=full.length-Math.min(offset,full.length-n),a=full.slice(dr-n,dr);
- // Like a TradingView session-levels study: each session carries its own lines, and a prep date with no candles yet gets an empty session on the right.
- let timed=candles&&show&&!!a[n-1]?.time&&hasData(asset),sessions=[];
- if(timed){for(let j=0;j<n;j++){const s=sessions.at(-1);if(s&&s.date===a[j].date)s.j1=j;else sessions.push({date:a[j].date,j0:j,j1:j})}}
- let extra=0,blankExtra=false;
- if(timed&&offset===0){
-  const ls=sessions.at(-1),per=Math.ceil((real(asset)?375:870)/({'1m':1,'5m':5,'15m':15,'1H':60}[tf]||15));
-  if(end(a).date<when){extra=Math.max(8,Math.min(n,ls.j1-ls.j0+1));blankExtra=true;sessions.push({date:when,j0:n,j1:n+extra-1,blank:true})}
-  else if(end(a).date===when&&when===istToday()){extra=Math.max(0,per-(ls.j1-ls.j0+1));if(!real(asset))extra=Math.min(extra,3);ls.j1+=extra}   // the rest of today's session stays empty, like TradingView
- }
- if(offset===0)liveExtra=extra;
- let top=16,base=H-35,right=W-(mobile?94:118),left=10,spacing=(right-left-12)/(n+(offset===0?extra:liveExtra));
+ const wh=ew(asset);
+ let full=cur.frames[tf],N=full.length,top=16,base=H-35,right=W-(mobile?94:118),left=10,R=right-12,Wr=R-left;
+ if(!N){ctx.fillStyle='#697a91';ctx.font='14px Inter, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('No candles to show for this timeframe and date',W/2,H/2);cv.onpointerdown=cv.onwheel=cv.onpointermove=null;return}
+ const timedAll=candles&&show&&!!full[N-1].time&&hasData(asset);
+ // Viewport, as in TradingView: bw = pixels per bar, ro = empty bars to the right of the newest bar (negative once scrolled back).
+ // Both are continuous, so panning and zooming move smoothly and the chart can be dragged into the empty future area.
+ let v=vp?{bw:vp.bw,ro:vp.ro}:autoVp(full,Wr,timedAll,wh);
+ if(vp&&vp.n!==N){if(vp.ro<0)v.ro=vp.ro-(N-vp.n);vp.n=N}   // a new candle while scrolled back: the same bars stay on screen
+ const bwMax=Math.min(60,Wr/4),bwMin=Math.max(.3,Wr/(N*1.25+30));
+ v.bw=Math.max(bwMin,Math.min(bwMax,v.bw));
+ const roMin=3-N,roMax=Math.max(0,Wr/v.bw-3);
+ v.ro=Math.max(roMin,Math.min(roMax,v.ro));
+ if(vp){vp.bw=v.bw;vp.ro=v.ro}
+ vpLim={roMin,roMax,bwMin,bwMax};vpNow={bw:v.bw,ro:v.ro,N,R,left};
+ const bw=v.bw,ro=v.ro,X=k=>R-(N-1-k+ro+.5)*bw;
+ const i0=Math.max(0,Math.min(N-1,Math.ceil(N-1+ro-.5-Wr/bw))),i1=Math.max(i0,Math.min(N-1,Math.floor(N-1+ro+1.5))),n=i1-i0+1,a=full.slice(i0,i1+1),x=k=>X(i0+k);
+ // Like a TradingView session-levels study: each session carries its own lines, and the session after the newest candle is drawn empty with its levels.
+ let timed=timedAll&&!!a[n-1]?.time,sessions=[];
+ if(timed){for(let k=0;k<n;k++){const s=sessions.at(-1);if(s&&s.date===a[k].date)s.j1=k;else sessions.push({date:a[k].date,j0:k,j1:k})}}
+ let blank=false;
+ if(timed&&i1===N-1){const ls=sessions.at(-1);if(end(a).date<wh){blank=true;sessions.push({date:wh,j0:n,j1:n,blank:true,fut:true})}else if(end(a).date===wh)ls.fut=true}
  let vis=cur.lines.filter(v=>!hidden.has(v.id));
  let l=candles?Math.min(...a.map(x=>x.ohlc[2])):Math.min(...vis.map(v=>v.low)),h=candles?Math.max(...a.map(x=>x.ohlc[1])):Math.max(...vis.map(v=>v.high)),extent=h-l||1;
  let min=l-extent*.075,max=h+extent*.08;
@@ -164,7 +213,7 @@ function paint(){
  yAuto={min,max};
 if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=mid-half;max=mid+half}
  if(drag&&!drag.axis&&drag.fz){const d=yShift-drag.ys;min=drag.fz.min+d;max=drag.fz.max+d}   // while dragging, the price range holds still
- let x=j=>left+(j+.5)*spacing,y=v=>base-(v-min)/(max-min)*(base-top);
+ let y=v=>base-(v-min)/(max-min)*(base-top);
  function line(x1,y1,x2,y2,c='#e6ebf1',w=1,d=[]){ctx.beginPath();ctx.setLineDash(d);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();ctx.setLineDash([])}
  function text(v,x0,y0,c='#5c6e84',al='left',size=13,b=false){ctx.textAlign=al;ctx.textBaseline='middle';ctx.fillStyle=c;ctx.font=(b?'bold ':'')+size+'px Inter, Arial, sans-serif';ctx.fillText(v,x0,y0)}
  let srOn=hasData(asset)&&show&&cur.sr?cur.sr:[],lines=[...cur.lines,...srOn].sort((p,q)=>q.value-p.value).filter(v=>show&&!hidden.has(v.id)&&v.high>=min&&v.low<=max),tags=[];
@@ -176,10 +225,10 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  }
  let last=-80,prior='';
  for(let j=0;candles&&j<n;j++){
-  let b=a[j],sep=b.time&&prior!==b.date&&j>0;
-  if(sep)line(x(j)-spacing/2,top,x(j)-spacing/2,base,'#c8d1dd',1,[4,4]);
-  let tx=sep?x(j)-spacing/2:Math.max(x(j),mobile?26:35);
-  let nextSep=b.time&&a.slice(j+1,j+1+Math.ceil(61/spacing)).find(b1=>b1.date!==b.date);
+  let b=a[j],sep=b.time&&prior!==b.date&&(j>0||i0>0);
+  if(sep)line(x(j)-bw/2,top,x(j)-bw/2,base,'#c8d1dd',1,[4,4]);
+  let tx=sep?x(j)-bw/2:Math.max(x(j),mobile?26:35);
+  let nextSep=b.time&&a.slice(j+1,j+1+Math.ceil(61/bw)).find(b1=>b1.date!==b.date);
   if((!nextSep||sep||j===0)&&(sep||tx-last>(mobile?76:94)||j===0)&&tx-last>55&&tx<right-8){
    text((sep||!b.time||j===0)?dateStr(b.date,1):b.time,tx,H-15,sep?'#1c354a':'#62738a','center',mobile?11:13,sep);
    if(!sep)line(tx,top,tx,base,'#f1f3f7');last=tx;
@@ -189,30 +238,30 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  if(sessions.length&&show){
   for(const s of sessions){
    const ls=levelsAt(asset,s.date);if(!ls)continue;
-   const x0=Math.max(left,left+s.j0*spacing),x1=Math.min(right,left+(s.j1+1)*spacing);
-   if(s.j0>0){line(x0,top,x0,base,'#c8d1dd',1,[4,4]);}
+   const x0=X(i0+s.j0)-bw/2,x1=s.fut?right:X(i0+s.j1)+bw/2;
+   if(x0>left){line(x0,top,x0,base,'#c8d1dd',1,[4,4]);}
    for(const v of (s===sessions.at(-1)?[...ls,...srOn]:ls)){
     if(hidden.has(v.id))continue;
     if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(x0,y(v.high),x1-x0,y(v.low)-y(v.high))}
-    ctx.globalAlpha=(focus&&focus!==v.id)?.2:.84;line(x0,y(v.value),x1,y(v.value),v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1
+    ctx.globalAlpha=(focus&&focus!==v.id)?.2:.95;line(x0,y(v.value),x1,y(v.value),v.color,focus===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
    }
   }
-  if(blankExtra){const s=sessions.at(-1),sx=left+s.j0*spacing;ctx.restore();ctx.save();text(dateStr(when,1),sx+spacing*extra/2,H-15,'#1c354a','center',mobile?11:13,true);ctx.restore();ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip()}
+  if(blank){const s=sessions.at(-1),sx=Math.max(left,X(i0+s.j0)-bw/2);if(R-sx>70){ctx.restore();ctx.save();text(dateStr(wh,1),(sx+R)/2,H-15,'#1c354a','center',mobile?11:13,true);ctx.restore();ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip()}}
  }else for(let {v,yp} of tags){
   if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(left,y(v.high),right-left,y(v.low)-y(v.high))}
-  ctx.globalAlpha=(focus&&focus!==v.id) ? .2 : .84;line(left,yp,right,yp,v.color,focus===v.id?2.4:1.12,[4,4]);ctx.globalAlpha=1
+  ctx.globalAlpha=(focus&&focus!==v.id) ? .2 : .95;line(left,yp,right,yp,v.color,focus===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
  }
  if(ema&&candles){
   ctx.beginPath();ctx.strokeStyle='#4275dd';ctx.lineWidth=1.8;ctx.lineJoin='round';
   a.forEach((b,j)=>ctx.lineTo(x(j),y(b.ema)));ctx.stroke()
  }
  if(candles)a.forEach(({ohlc:[o,hi,lo,c]},j)=>{
-  let color=c>=o?'#009883':'#df4657',w=Math.max(1.4,Math.min(21,spacing*.65));
-  line(x(j),y(hi),x(j),y(lo),color,spacing>7?1.55:1);
+  let color=c>=o?'#009883':'#df4657',w=Math.max(1,Math.min(40,bw*.68));
+  line(x(j),y(hi),x(j),y(lo),color,bw>7?1.55:1);
   ctx.fillStyle=color;ctx.fillRect(x(j)-w/2,y(Math.max(c,o)),w,Math.max(.9,Math.abs(y(c)-y(o))))
  });
  let lastP=null,lastUp=true;
- if(candles&&full.length){const fb=end(full),lv=live[real(asset)?FILES[asset]:COMS[asset-3]];lastP=(hasData(asset)&&when===istToday()&&lv&&lv.ltp>0)?lv.ltp:fb.ohlc[3];lastUp=lastP>=fb.ohlc[0]}
+ if(candles&&full.length){const fb=end(full),lv=live[real(asset)?FILES[asset]:COMS[asset-3]];lastP=(hasData(asset)&&wh===istToday()&&lv&&lv.ltp>0)?lv.ltp:fb.ohlc[3];lastUp=lastP>=fb.ohlc[0]}
  if(lastP!==null&&lastP>=min&&lastP<=max)line(left,y(lastP),right,y(lastP),lastUp?'#009883':'#df4657',1,[1.5,3]);   // thin dotted line at the last price
  ctx.restore();
  for(let {v,ty,yp} of tags){
@@ -225,55 +274,72 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
   line(left,cross.y,right,cross.y,'#7d8ba0',1,[5,4]);line(cross.x,top,cross.x,base,'#7d8ba0',1,[5,4]);
   const price=min+(base-cross.y)/(base-top)*(max-min);
   ctx.fillStyle='#16202f';ctx.fillRect(right+1,cross.y-11,W-right-3,22);text(fmt(price),W-7,cross.y,'#ffffff','right',mobile?11:12,true);
-  const j=Math.floor((cross.x-left)/spacing),lab=j>=0&&j<n?dateStr(a[j].date,1)+(a[j].time?' '+a[j].time:''):(blankExtra&&j>=n?dateStr(when,1):'');
+  const j=Math.round((cross.x-x(0))/bw),lab=j>=0&&j<n?dateStr(a[j].date,1)+(a[j].time?' '+a[j].time:''):(blank&&j>=n?dateStr(wh,1):'');
   if(lab){ctx.font='bold '+(mobile?11:12)+'px Inter, Arial, sans-serif';const w=ctx.measureText(lab).width+16,bx=Math.max(left,Math.min(right-w,cross.x-w/2));ctx.fillStyle='#16202f';ctx.fillRect(bx,base+4,w,22);text(lab,bx+w/2,base+15,'#ffffff','center',mobile?11:12,true)}
  }
- $('range').textContent=!candles?'Levels for '+dateStr(when)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+(blankExtra?' · '+dateStr(when,1)+' levels ahead':'')+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
+ $('range').textContent=!candles?'Levels for '+dateStr(wh)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+(blank?' · '+dateStr(wh,1)+' levels ahead':'')+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
  const hint=$('hint');if(hint)hint.hidden=true;
  if(candles&&n){
   const inside=cross&&cross.x>=left&&cross.x<=right&&cross.y>=top&&cross.y<=base;
-  const hj=inside?Math.max(0,Math.min(n-1,Math.floor((cross.x-left)/spacing))):n-1,bar=a[hj],[o,hi,lo,c]=bar.ohlc;
-  const pc=hj>0?a[hj-1].ohlc[3]:(full[dr-n-1]?full[dr-n-1].ohlc[3]:o),chg=c-pc,col=c>=o?'#009883':'#df4657',fs=mobile?11:12.5;
+  const hj=inside?Math.max(0,Math.min(n-1,Math.round((cross.x-x(0))/bw))):n-1,bar=a[hj],[o,hi,lo,c]=bar.ohlc;
+  const pc=hj>0?a[hj-1].ohlc[3]:(full[i0-1]?full[i0-1].ohlc[3]:o),chg=c-pc,col=c>=o?'#009883':'#df4657',fs=mobile?11:12.5;
   const parts=[[dateStr(bar.date,1)+(bar.time?' '+bar.time:''),'#4a5d73',true],['O '+fmt(o),col],['H '+fmt(hi),col],['L '+fmt(lo),col],['C '+fmt(c),col],[signed(chg)+' ('+signed(chg/(pc||1)*100)+'%)',col]];
   if(ema&&bar.ema!==undefined)parts.push(['EMA '+fmt(bar.ema),'#3469d4']);
   cv.setAttribute('aria-description',parts.map(p=>p[0]).join(', '));
   const gap=mobile?8:13,rowH=19,maxW=right-left-16;let rows=[[]],rw=0;
   for(const p of parts){ctx.font=(p[2]?'bold ':'')+fs+'px Inter, Arial, sans-serif';const w=ctx.measureText(p[0]).width;if(rw+w>maxW&&rows.at(-1).length){rows.push([]);rw=0}rows.at(-1).push({p,w});rw+=w+gap}
-  const bw=Math.max(...rows.map(r=>r.reduce((t,q)=>t+q.w+gap,0)))+4;
-  ctx.fillStyle='rgba(255,255,255,.86)';ctx.fillRect(left+2,top-2,Math.min(maxW+12,bw+10),rows.length*rowH+6);
+  const lw=Math.max(...rows.map(r=>r.reduce((t,q)=>t+q.w+gap,0)))+4;
+  ctx.fillStyle='rgba(255,255,255,.86)';ctx.fillRect(left+2,top-2,Math.min(maxW+12,lw+10),rows.length*rowH+6);
   rows.forEach((r,ri)=>{let lx=left+8;for(const q of r){ctx.font=(q.p[2]?'bold ':'')+fs+'px Inter, Arial, sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=q.p[1];ctx.fillText(q.p[0],lx,top+8+ri*rowH);lx+=q.w+gap}})
  }
  let pointer=n-1;
  function display(j){pointer=Math.min(n-1,Math.max(0,j));const bar=a[pointer];cross={x:x(pointer),y:cross?cross.y:y(bar.ohlc[3])};paint()}
  cv.style.cursor=drag?'grabbing':'crosshair';
- const maxOff=Math.max(0,full.length-n);
- cv.onpointerdown=e=>{drag={x:e.offsetX,y:e.offsetY,off:offset,ys:yShift,sc:yScale,axis:e.offsetX>right,sp:spacing,rng:max-min,fz:{min,max}};cv.setPointerCapture(e.pointerId);cv.style.cursor=drag.axis?'ns-resize':'grabbing'};
- cv.onpointerup=cv.onpointercancel=()=>{drag=null;cv.style.cursor='crosshair'};
+ cv.style.cursor=drag?(drag.axis==='y'?'ns-resize':drag.axis==='x'?'ew-resize':'grabbing'):'crosshair';
+ const axisAt=e=>e.offsetX>right?'y':e.offsetY>base?'x':null;
+ const anchor=(g,px,bw2)=>{vp.bw=bw2;vp.ro=(R-px)/bw2-(N-1-g)-.5};   // put bar g (a fractional index) at pixel px
+ const ensure=()=>{vp=vp||{bw,ro,n:N}};
+ cv.onpointerdown=e=>{
+  stopInertia();ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});cv.setPointerCapture(e.pointerId);
+  if(ptrs.size===2){const [p,q]=[...ptrs.values()];ensure();pinch={d:Math.hypot(p.x-q.x,p.y-q.y)||1,bw,ro,g:N-1+ro+.5-(R-(p.x+q.x)/2)/bw};drag=null;return}
+  ensure();
+  drag={x:e.offsetX,y:e.offsetY,ro,bw,ys:yShift,sc:yScale,axis:axisAt(e),rng:max-min,fz:{min,max},s:[[performance.now(),e.offsetX]]};
+  cv.style.cursor=drag.axis==='y'?'ns-resize':drag.axis==='x'?'ew-resize':'grabbing'
+ };
+ cv.onpointerup=cv.onpointercancel=e=>{
+  ptrs.delete(e.pointerId);if(ptrs.size<2)pinch=null;
+  if(drag&&!drag.axis&&drag.s.length>1){const f=drag.s[0],l=drag.s.at(-1),dt=l[0]-f[0];if(dt>0&&dt<160&&performance.now()-l[0]<80)startInertia((l[1]-f[1])/dt)}
+  drag=null;cv.style.cursor='crosshair'
+ };
  cv.onpointermove=e=>{
   cross={x:e.offsetX,y:e.offsetY};
-  cv.style.cursor=drag?(drag.axis?'ns-resize':'grabbing'):(e.offsetX>right?'ns-resize':'crosshair');
+  if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
+  if(pinch&&ptrs.size===2){const [p,q]=[...ptrs.values()],bw2=Math.max(bwMin,Math.min(bwMax,pinch.bw*(Math.hypot(p.x-q.x,p.y-q.y)||1)/pinch.d));anchor(pinch.g,(p.x+q.x)/2,bw2);paint();return}
+  cv.style.cursor=drag?(drag.axis==='y'?'ns-resize':drag.axis==='x'?'ew-resize':'grabbing'):(e.offsetX>right?'ns-resize':e.offsetY>base?'ew-resize':'crosshair');
   if(drag){
-   if(drag.axis)yScale=Math.max(.15,Math.min(8,drag.sc*Math.exp((e.offsetY-drag.y)*.005)));   // drag the price axis: stretch or squeeze the scale
-   else{const o=Math.max(0,Math.min(maxOff,drag.off+Math.round((e.offsetX-drag.x)/drag.sp)));if(o!==offset)offset=o;yShift=drag.ys+(e.offsetY-drag.y)*drag.rng/(base-top)}
+   if(drag.axis==='y')yScale=Math.max(.15,Math.min(8,drag.sc*Math.exp((e.offsetY-drag.y)*.005)));   // drag the price axis: stretch or squeeze the price scale
+   else if(drag.axis==='x'){const bw2=Math.max(bwMin,Math.min(bwMax,drag.bw*Math.exp((e.offsetX-drag.x)*.005)));vp.bw=bw2;vp.ro=(drag.ro+.5)*drag.bw/bw2-.5}   // drag the time axis: stretch or squeeze the bars
+   else if(vp){vp.ro=drag.ro-(e.offsetX-drag.x)/drag.bw;yShift=drag.ys+(e.offsetY-drag.y)*drag.rng/(base-top);drag.s.push([performance.now(),e.offsetX]);if(drag.s.length>6)drag.s.shift()}
   }
   paint()
  };
- cv.onpointerleave=cv.onblur=()=>{if(drag)return;cross=null;paint()};
+ cv.onpointerleave=cv.onblur=()=>{if(drag||ptrs.size)return;cross=null;paint()};
  cv.ondblclick=e=>{if(e.offsetX>right){yScale=1;yShift=0}else resetCount();paint()};
- // The wheel works like TradingView: over the chart it zooms time around the pointer (shift or sideways scroll pans);
- // over the price axis it zooms the price scale around the price under the pointer. The page does not scroll over the chart.
- cv.onwheel=e=>{e.preventDefault();
-  const dy=e.deltaY,dx=e.deltaX;
+ // The wheel works like TradingView: over the chart it zooms time (the newest candle stays put while the live edge is on screen,
+ // otherwise the candle under the pointer stays under the pointer); shift or sideways scroll pans; over the price axis it zooms the
+ // price scale around the price under the pointer. The page does not scroll over the chart.
+ cv.onwheel=e=>{e.preventDefault();stopInertia();
+  const k=e.deltaMode===1?16:e.deltaMode===2?400:1,dy=Math.max(-300,Math.min(300,e.deltaY*k)),dx=e.deltaX*k;
   if(e.offsetX>right){
-   const f=dy<0?.88:1.14,pr=min+(base-e.offsetY)/(base-top)*(max-min),ns=Math.max(.15,Math.min(8,yScale*f)),k=ns/yScale;
-   const nmin=pr-(pr-min)*k,nmax=pr+(max-pr)*k;yShift=(nmin+nmax)/2-(yAuto.min+yAuto.max)/2;yScale=ns;paint();return
+   const f=Math.exp(dy*.0016),pr=min+(base-e.offsetY)/(base-top)*(max-min),ns=Math.max(.15,Math.min(8,yScale*f)),kk=ns/yScale;
+   const nmin=pr-(pr-min)*kk,nmax=pr+(max-pr)*kk;yShift=(nmin+nmax)/2-(yAuto.min+yAuto.max)/2;yScale=ns;paint();return
   }
-  if(e.shiftKey||Math.abs(dx)>Math.abs(dy)){const d=dx||dy;offset=Math.max(0,Math.min(maxOff,offset-Math.round(d/Math.max(8,spacing*2))));paint();return}
-  let nc=Math.round(count*(dy<0?.85:1.18));if(nc===count)nc+=dy<0?-1:1;nc=Math.max(6,Math.min(full.length,nc));
-  // At the live edge the newest candle stays put (as in TradingView). Scrolled back, the candle under the pointer stays under the pointer.
-  const g=dr-n+(e.offsetX-left)/spacing-.5,sp2=spacing*(n+extra)/nc,ndr=Math.round(g-(e.offsetX-left)/sp2+.5+nc);
-  count=nc;offset=offset===0?0:Math.max(0,Math.min(Math.max(0,full.length-nc),full.length-ndr));paint()};
- cv.onkeydown=e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();display((cross&&cross.x>=left&&cross.x<=right?Math.floor((cross.x-left)/spacing):pointer)+(e.key==='ArrowLeft'?-1:1))}}
+  ensure();
+  if(e.shiftKey||Math.abs(dx)>Math.abs(dy)){vp.ro=ro+(dx||dy)/bw;paint();return}
+  const bw2=Math.max(bwMin,Math.min(bwMax,bw*Math.exp(-dy*(e.ctrlKey?.01:.0016))));
+  if(ro>=0){vp.bw=bw2;vp.ro=(ro+.5)*bw/bw2-.5}else anchor(N-1+ro+.5-(R-e.offsetX)/bw,e.offsetX,bw2);
+  paint()};
+ cv.onkeydown=e=>{if(e.key==='+'||e.key==='='){e.preventDefault();zoomBy(1.25);return}if(e.key==='-'){e.preventDefault();zoomBy(.8);return}if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();display((cross&&cross.x>=left&&cross.x<=right?Math.floor((cross.x-left)/spacing):pointer)+(e.key==='ArrowLeft'?-1:1))}}
 }
 function promptFor(p){
  if(p.feel==='Anxious'||p.feel==='Rushed')return 'What changed on the chart since you wrote your plan?'
@@ -312,7 +378,7 @@ function source(){
 function exportFile(name,content,type){
  let link=document.createElement('a');link.download=name;let u=URL.createObjectURL(new Blob([content],{type}));link.href=u;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)
 }
-function resetCount(){yScale=1;yShift=0;count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);offset=0}
+function resetCount(){yScale=1;yShift=0;count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);vp=null;stopInertia()}
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const p=b.dataset,act=p.do;
@@ -322,7 +388,7 @@ document.addEventListener('click',async e=>{
  if(p.line){details(p.line);return}
  if(p.toggle){if(hidden.has(p.toggle)){hidden.delete(p.toggle);show=true}else hidden.add(p.toggle);focus='';closeDlg();render();return}
  if(p.review){reflect(p.review);return}
- if(p.open){let note=plans.find(t=>t.key===p.open);when=note.when;asset=note.asset;autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[asset];page='prep';render();window.scrollTo(0,0);return}
+ if(p.open){let note=plans.find(t=>t.key===p.open);when=note.when;asset=note.asset;autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];page='prep';render();window.scrollTo(0,0);return}
  if(p.change!==undefined){$('reflection').hidden=false;$('reflection').textContent=['Which candle changed your view? Compare its close with the condition you wrote down.','Name the feeling. What evidence has changed since you wrote the plan? Keep your original risk limits in view.','It is fine to leave the decision open. Write one observation you are waiting for.'][+p.change];return}
  if(!act)return;
  switch(act){
@@ -336,8 +402,8 @@ document.addEventListener('click',async e=>{
  case 'ema':ema=!ema;setChart();break;
  case 'candles':candles=!candles;setChart();break;
  case 'levels':show=!show;if(show&&hidden.size===cur.lines.length){hidden.clear();render()}else setChart();break;
- case 'plus':count=Math.max(6,Math.floor(Math.min(cur.frames[tf].length,count)*.7));paint();break;
- case 'minus':count=Math.min(cur.frames[tf].length,Math.ceil(count*1.35));paint();break;
+ case 'plus':zoomBy(1.3);break;
+ case 'minus':zoomBy(1/1.3);break;
  case 'reset':resetCount();paint();break;
  case 'custom':modal('Visible levels','<p>Choose which references to draw. Zoom out to see levels beyond the visible prices.</p><form id="choose">'+cur.lines.map(l=>'<label class="tick"><span>'+l.name+'</span><input type="checkbox" name="'+l.id+'" '+(!hidden.has(l.id)&&show?'checked':'')+'></label>').join('')+'<button type="submit" class="primary">Apply to chart</button></form>');$('choose').onsubmit=ev=>{ev.preventDefault();let form=new FormData(ev.currentTarget);hidden=new Set(cur.lines.filter(l=>!form.has(l.id)).map(l=>l.id));show=hidden.size<7;closeDlg();render()};break;
  case 'csv':exportFile(markets[asset]+'-'+when+'-levels.csv','market,date,mode,reference,level,lower,upper,visits_5_sessions\n'+cur.lines.map(l=>[markets[asset],when,hasData(asset)?'market':'simulated',l.name,l.value.toFixed(2),l.low.toFixed(2),l.high.toFixed(2),l.visits.length].join(',')).join('\n'),'text/csv');break;
@@ -352,7 +418,7 @@ document.addEventListener('click',async e=>{
 });
 document.addEventListener('submit',e=>{if(e.target.id==='memo'){e.preventDefault();memo=new FormData(e.target).get('text');persist();toast(storage?'Note saved in this browser':'Saved in memory for this tab')}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zoom&&!$('dlg').open){zoom=false;setChart()}});
-busy(true);loadData().then(()=>{busy(false);when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,when));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
+busy(true);loadData().then(()=>{busy(false);when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[0];$('feed').textContent='Archive · to '+dateStr(end(db[0].day)[0],1);resetCount();render()})
  .catch(err=>{busy(false);$('app').innerHTML='<div class="panel pad"><h2>Data files not found</h2><p>'+safe(err.message)+'</p><p class="sm">Generate them with <code>export-frontend frontend/data</code> and serve this folder over HTTP.</p></div>'});
 
 // Live prices exist only when the server has Angel One set up. Any failure just leaves the archive values in place.
@@ -367,10 +433,21 @@ async function pollLive(){
 // Gold and Crude Oil: completed minutes from Angel One every 30 seconds while the page shows today (the stream draws the forming minute).
 async function pollMcx(){
  if(page!=='prep'||dragging()||!$('loader').hidden)return;
- const day=when,tok=loadToken;if(day!==istToday())return;
- try{let changed=false;for(const ci of [3,4]){if(!db[ci]||!db[ci].mcx)continue;const r=await fetch('api/mcx/'+COMS[ci-3],{cache:'no-store'});if(!r.ok)continue;const j=await r.json();if(when!==day||loadToken!==tok)return;const rows=j.min[day];if(!rows||!rows.length)continue;const f=db[ci].min[day]||[],keep=f.length&&f.at(-1)[0]>rows.at(-1)[0]?[f.at(-1)]:[];if(f.length!==rows.length+keep.length){db[ci].min[day]=rows.concat(keep);changed=true}}
-  if(changed){all=db.map((_,i)=>calc(i,when));cur=all[asset];if(!real(asset))paint()}}catch{}
+ const day=istToday(),tok=loadToken;if(when<day)return;
+ try{let changed=false;for(const ci of [3,4]){if(!db[ci]||!db[ci].mcx)continue;const r=await fetch('api/mcx/'+COMS[ci-3],{cache:'no-store'});if(!r.ok)continue;const j=await r.json();if(loadToken!==tok)return;const rows=j.min[day];if(!rows||!rows.length)continue;const f=db[ci].min[day]||[],keep=f.length&&f.at(-1)[0]>rows.at(-1)[0]?[f.at(-1)]:[];if(f.length!==rows.length+keep.length){db[ci].min[day]=rows.concat(keep);changed=true}}
+  if(changed){all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];if(!real(asset))paint()}}catch{}
 }
+// A page left open through the close moves on to the next trading day by itself (once today's record is stored), so tomorrow's levels are ready.
+let rolloverAt=0;
+async function rollover(){
+ if(page!=='prep'||dragging()||!$('loader').hidden||when!==istToday()||!afterClose()||Date.now()-rolloverAt<240000)return;
+ rolloverAt=Date.now();
+ try{
+  await loadData();
+  if(dates[0]>when){when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];vp=null;render();toast('Today’s session is over. Showing '+dateStr(when)+' levels.')}
+ }catch{}
+}
+setInterval(rollover,60000);
 setInterval(pollMcx,30000);setTimeout(pollMcx,5000);
 setInterval(pollLive,15000);setTimeout(pollLive,2500);
 
@@ -389,7 +466,7 @@ async function pollCandles(){
    const f=forming[i];if(f&&f[0]>(j.min.at(-1)?.[0]??-1))j.min.push(f);   // keep the minute that is still forming
    if((db[i].min[day]||[]).length!==j.min.length){db[i].min[day]=j.min;changed=true}
   }
-  if(changed){all=db.map((_,i)=>calc(i,when));cur=all[asset];$('feed').textContent='Live · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST';paint()}
+  if(changed){all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];$('feed').textContent='Live · '+new Date().toLocaleTimeString('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'})+' IST';paint()}
  }catch{}
 }
 function dragging(){return !!drag}
@@ -414,7 +491,7 @@ function onTick(t){
 function flushTicks(){
  if(!tickDirty||dragging()||page!=='prep'||!all.length)return;
  tickDirty=false;
- if(when===istToday()||(!real(asset)&&hasData(asset)))all[asset]=calc(asset,when),cur=all[asset];
+ if(when===istToday()||(!real(asset)&&hasData(asset)))all[asset]=calc(asset,ew(asset)),cur=all[asset];
  refreshCards();
  $('feed').textContent='Live · '+liveAt+' IST';
  paint()

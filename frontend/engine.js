@@ -29,6 +29,16 @@ async function fetchData(f,before){
  throw new Error(f+': no data from the API or from data/'+f+'.json')
 }
 let range=null,loadedBefore='';
+// 15:35 IST on a weekday: the NSE and BSE sessions are over and their last minutes are stored.
+function afterClose(){const n=new Date(Date.now()+19800000),m=n.getUTCHours()*60+n.getUTCMinutes();return ![0,6].includes(n.getUTCDay())&&m>=935}
+function nextTradingDay(d){
+ const x=new Date(d+'T00:00Z');
+ for(let k=0;k<12;k++){x.setUTCDate(x.getUTCDate()+1);const s=x.toISOString().slice(0,10);
+  if([0,6].includes(x.getUTCDay()))continue;
+  if(typeof PlanBrief!=='undefined'&&PlanBrief.tradingDay&&!PlanBrief.tradingDay('NIFTY50',s).ok)continue;
+  return s}
+ return x.toISOString().slice(0,10)
+}
 async function loadData(before){
  const real_=await Promise.all(FILES.map(f=>fetchData(f,before)));
  loadedBefore=before||'';for(const k in levelCache)delete levelCache[k];
@@ -39,7 +49,11 @@ async function loadData(before){
   // NSE publishes its close) that is still today, so today's candles can build live under today's levels.
   const official=real_[0].day.filter(d=>!d[5]),last=end(official)[0];let nx=new Date(last+'T00:00Z');do nx.setUTCDate(nx.getUTCDate()+1);while([0,6].includes(nx.getUTCDay()));
   // NSE holidays are not modelled yet.
-  dates=[nx.toISOString().slice(0,10),...official.slice(-5).map(d=>d[0]).reverse()];
+  let next=nx.toISOString().slice(0,10);const any=end(real_[0].day)[0],extraDay=[];
+  // After the close the day's own record exists (built from its minutes) even before the official file: the page then moves on to the
+  // next trading day, so tomorrow's levels sit to the right of today's candles. Before the close nothing changes.
+  if(any===new Date(Date.now()+19800000).toISOString().slice(0,10)&&afterClose()){extraDay.push(any);next=nextTradingDay(any)}
+  dates=[next,...extraDay,...official.slice(-5).map(d=>d[0]).reverse()].filter((d,i,a)=>a.indexOf(d)===i);
  }
  if(!range)try{const r=await fetch('api/range',{cache:'no-store'});if(r.ok){const j=await r.json();if(j.first)range=j}}catch{}
 }
