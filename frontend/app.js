@@ -144,7 +144,7 @@ function setChart(){
 }
 // Viewport state. vp is null until the user pans or zooms (then the default view is computed on every paint); afterwards it holds
 // bw (pixels per bar) and ro (empty bars right of the newest bar), n (bar count when it was last drawn).
-let vp=null,vpLim={roMin:0,roMax:0,bwMin:.3,bwMax:60},vpNow=null,ptrs=new Map,pinch=null,inertia=0;
+let hoverId='',vp=null,vpLim={roMin:0,roMax:0,bwMin:.3,bwMax:60},vpNow=null,ptrs=new Map,pinch=null,inertia=0;
 function autoVp(full,Wr,timed,wh){
  const N=full.length,n=Math.min(count,N);let extra=1;
  if(timed){
@@ -155,6 +155,27 @@ function autoVp(full,Wr,timed,wh){
   else extra=0
  }
  return {bw:Wr/(n+extra),ro:extra}
+}
+// Older intraday candles on demand. The server sends 25 sessions per request; the chart keeps at most MAX_SESSIONS (about six months)
+// so memory and redraw time stay small. Daily and weekly bars are loaded in full at the start.
+const MAX_SESSIONS=130;let olderBusy=false;
+async function loadOlder(){
+ const i=asset,d=db[i];
+ if(olderBusy||!d||d.noMore||tf==='1D'||tf==='1W')return;
+ const keys=Object.keys(d.min).sort();if(!keys.length)return;
+ if(!real(i)){d.noMore=true;return}                        // Angel One serves only about ten days of one-minute candles for a contract
+ if(keys.length>=MAX_SESSIONS){d.noMore=d.capped=true;return}
+ if(range&&keys[0]<=range.first){d.noMore=true;return}
+ olderBusy=true;paint();
+ try{
+  const j=await fetchData(FILES[i],keys[0]);let added=0;
+  for(const k of Object.keys(j.min).sort().reverse()){if(d.min[k]||Object.keys(d.min).length>=MAX_SESSIONS)continue;d.min[k]=j.min[k];added++}
+  const have=new Set(d.day.map(r=>r[0]));for(const r of j.day)if(!have.has(r[0]))d.day.push(r);d.day.sort((p,q)=>p[0]<q[0]?-1:1);
+  if(!added)d.noMore=true;else if(Object.keys(d.min).length>=MAX_SESSIONS)d.capped=true;
+  for(const k in levelCache)if(k.startsWith(i+'|'))delete levelCache[k];
+  if(added&&db[i]===d){all[i]=calc(i,ew(i));if(i===asset){cur=all[i];if(vp)vp.n=cur.frames[tf].length}}   // the same bars stay on screen: only older ones were added
+ }catch{d.noMore=true}
+ olderBusy=false;if(i===asset)paint()
 }
 function stopInertia(){if(inertia){cancelAnimationFrame(inertia);inertia=0}}
 function startInertia(v){
@@ -180,7 +201,7 @@ function paint(){
  let box=$('view'),cv=$('plot'),ctx=cv.getContext('2d'),W=box.clientWidth,H=box.clientHeight,r=Math.min(window.devicePixelRatio||1,2.5),mobile=W<550;
  if(!W||!H)return;
  cv.width=W*r;cv.height=H*r;ctx.scale(r,r);
- const wh=ew(asset);
+ const wh=ew(asset),fo=focus||hoverId;
  let full=cur.frames[tf],N=full.length,top=16,base=H-35,right=W-(mobile?94:118),left=10,R=right-12,Wr=R-left;
  if(!N){ctx.fillStyle='#697a91';ctx.font='14px Inter, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('No candles to show for this timeframe and date',W/2,H/2);cv.onpointerdown=cv.onwheel=cv.onpointermove=null;return}
  const timedAll=candles&&show&&!!full[N-1].time&&hasData(asset);
@@ -197,6 +218,8 @@ function paint(){
  const bw=v.bw,ro=v.ro,X=k=>R-(N-1-k+ro+.5)*bw;
  const i0=Math.max(0,Math.min(N-1,Math.ceil(N-1+ro-.5-Wr/bw))),i1=Math.max(i0,Math.min(N-1,Math.floor(N-1+ro+1.5))),n=i1-i0+1,a=full.slice(i0,i1+1),x=k=>X(i0+k);
  // Like a TradingView session-levels study: each session carries its own lines, and the session after the newest candle is drawn empty with its levels.
+ // Panning back to the oldest loaded candle fetches the next older chunk (intraday only; daily and weekly already hold everything).
+ if(i0<=4&&timedAll&&!olderBusy)loadOlder();
  let timed=timedAll&&!!a[n-1]?.time,sessions=[];
  if(timed){for(let k=0;k<n;k++){const s=sessions.at(-1);if(s&&s.date===a[k].date)s.j1=k;else sessions.push({date:a[k].date,j0:k,j1:k})}}
  let blank=false;
@@ -234,6 +257,11 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
    if(!sep)line(tx,top,tx,base,'#f1f3f7');last=tx;
   }prior=b.date
  }
+ if(i0===0&&timedAll){   // the left edge of the data: say what is there instead of leaving an unexplained blank
+  const ex=X(0)-bw/2;
+  if(ex>left+90){const d=db[asset],msg=olderBusy?'Loading older candles…':d&&d.capped?'Six-month intraday limit. Use 1D or 1W for more.':d&&d.noMore?(real(asset)?'No older candles are stored.':'Angel One keeps ~10 days of 1m candles. Use 1D or 1W.'):'';
+   if(msg){ctx.fillStyle='#8a99ad';ctx.font='12.5px Inter, Arial, sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';const mw=Math.min(ex-left-20,360);ctx.fillText(msg.length*6.4>mw?msg.slice(0,Math.max(10,Math.floor(mw/6.4)))+'…':msg,(left+ex)/2,top+28)}}
+ }
  ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip();
  if(sessions.length&&show){
   for(const s of sessions){
@@ -243,13 +271,13 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
    for(const v of (s===sessions.at(-1)?[...ls,...srOn]:ls)){
     if(hidden.has(v.id))continue;
     if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(x0,y(v.high),x1-x0,y(v.low)-y(v.high))}
-    ctx.globalAlpha=(focus&&focus!==v.id)?.2:.95;line(x0,y(v.value),x1,y(v.value),v.color,focus===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
+    ctx.globalAlpha=(fo&&fo!==v.id)?.2:.95;line(x0,y(v.value),x1,y(v.value),v.color,fo===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
    }
   }
   if(blank){const s=sessions.at(-1),sx=Math.max(left,X(i0+s.j0)-bw/2);if(R-sx>70){ctx.restore();ctx.save();text(dateStr(wh,1),(sx+R)/2,H-15,'#1c354a','center',mobile?11:13,true);ctx.restore();ctx.save();ctx.beginPath();ctx.rect(left,top-5,right-left,base-top+10);ctx.clip()}}
  }else for(let {v,yp} of tags){
   if(v.id==='CPR'){ctx.fillStyle='#4182ea17';ctx.fillRect(left,y(v.high),right-left,y(v.low)-y(v.high))}
-  ctx.globalAlpha=(focus&&focus!==v.id) ? .2 : .95;line(left,yp,right,yp,v.color,focus===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
+  ctx.globalAlpha=(fo&&fo!==v.id) ? .2 : .95;line(left,yp,right,yp,v.color,fo===v.id?2.8:1.7,dashOf(v));ctx.globalAlpha=1
  }
  if(ema&&candles){
   ctx.beginPath();ctx.strokeStyle='#4275dd';ctx.lineWidth=1.8;ctx.lineJoin='round';
@@ -266,7 +294,7 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  ctx.restore();
  for(let {v,ty,yp} of tags){
   line(right,yp,right+6,ty,v.color,1);
-  ctx.fillStyle=v.color+(focus===v.id?'29':'13');ctx.beginPath();ctx.roundRect(right+6,ty-10,W-right-9,20,4);ctx.fill();
+  ctx.fillStyle=v.color+(fo===v.id?'29':'13');ctx.beginPath();ctx.roundRect(right+6,ty-10,W-right-9,20,4);ctx.fill();
   text(v.id.startsWith('SR')?'S/R':v.id,right+10,ty,v.color,'left',mobile?10:12,true);text(fmt(v.value),W-7,ty,v.color,'right',mobile?10:12,true)
  }
  if(lastP!==null&&lastP>=min&&lastP<=max){const ly=y(lastP);ctx.fillStyle=lastUp?'#009883':'#df4657';ctx.beginPath();ctx.roundRect(right+1,ly-10,W-right-3,20,3);ctx.fill();text(fmt(lastP),W-7,ly,'#ffffff','right',mobile?11:12,true)}
@@ -277,6 +305,10 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
   const j=Math.round((cross.x-x(0))/bw),lab=j>=0&&j<n?dateStr(a[j].date,1)+(a[j].time?' '+a[j].time:''):(blank&&j>=n?dateStr(wh,1):'');
   if(lab){ctx.font='bold '+(mobile?11:12)+'px Inter, Arial, sans-serif';const w=ctx.measureText(lab).width+16,bx=Math.max(left,Math.min(right-w,cross.x-w/2));ctx.fillStyle='#16202f';ctx.fillRect(bx,base+4,w,22);text(lab,bx+w/2,base+15,'#ffffff','center',mobile?11:12,true)}
  }
+ if(hoverId&&cross&&!drag){const t=tags.find(q=>q.v.id===hoverId);if(t){
+  const lab=t.v.name+'  '+fmt(t.v.value)+(t.v.id==='CPR'?'  ('+fmt(t.v.low)+' to '+fmt(t.v.high)+')':'');
+  ctx.font='bold 12.5px Inter, Arial, sans-serif';const w=ctx.measureText(lab).width+18,bx=Math.max(left,Math.min(right-w,cross.x+14)),by=Math.max(top+4,Math.min(base-26,cross.y-32));
+  ctx.fillStyle=t.v.color;ctx.beginPath();ctx.roundRect(bx,by,w,24,5);ctx.fill();text(lab,bx+9,by+12.5,'#ffffff','left',12.5,true)}}
  $('range').textContent=!candles?'Levels for '+dateStr(wh)+' · no price data drawn':dateStr(a[0].date,1)+(end(a).date===a[0].date?'':' – '+dateStr(end(a).date,1))+(blank?' · '+dateStr(wh,1)+' levels ahead':'')+' · '+(end(a).time?'Last bar ':'Last period ')+fmt(end(a).ohlc[3])+(end(a).time?' · IST':'');
  const hint=$('hint');if(hint)hint.hidden=true;
  if(candles&&n){
@@ -313,6 +345,7 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
  };
  cv.onpointermove=e=>{
   cross={x:e.offsetX,y:e.offsetY};
+  {let best=null;if(!drag&&e.offsetX<=right&&e.offsetY<=base)for(const t of tags)if(Math.abs(t.yp-e.offsetY)<=6&&(!best||Math.abs(t.yp-e.offsetY)<Math.abs(best.yp-e.offsetY)))best=t;hoverId=best?best.v.id:''}
   if(ptrs.has(e.pointerId))ptrs.set(e.pointerId,{x:e.offsetX,y:e.offsetY});
   if(pinch&&ptrs.size===2){const [p,q]=[...ptrs.values()],bw2=Math.max(bwMin,Math.min(bwMax,pinch.bw*(Math.hypot(p.x-q.x,p.y-q.y)||1)/pinch.d));anchor(pinch.g,(p.x+q.x)/2,bw2);paint();return}
   cv.style.cursor=drag?(drag.axis==='y'?'ns-resize':drag.axis==='x'?'ew-resize':'grabbing'):(e.offsetX>right?'ns-resize':e.offsetY>base?'ew-resize':'crosshair');
@@ -323,7 +356,7 @@ if(yScale!==1||yShift){const mid=(min+max)/2+yShift,half=(max-min)/2*yScale;min=
   }
   paint()
  };
- cv.onpointerleave=cv.onblur=()=>{if(drag||ptrs.size)return;cross=null;paint()};
+ cv.onpointerleave=cv.onblur=()=>{if(drag||ptrs.size)return;cross=null;hoverId='';paint()};
  cv.ondblclick=e=>{if(e.offsetX>right){yScale=1;yShift=0}else resetCount();paint()};
  // The wheel works like TradingView: over the chart it zooms time (the newest candle stays put while the live edge is on screen,
  // otherwise the candle under the pointer stays under the pointer); shift or sideways scroll pans; over the price axis it zooms the
@@ -437,15 +470,17 @@ async function pollMcx(){
  try{let changed=false;for(const ci of [3,4]){if(!db[ci]||!db[ci].mcx)continue;const r=await fetch('api/mcx/'+COMS[ci-3],{cache:'no-store'});if(!r.ok)continue;const j=await r.json();if(loadToken!==tok)return;const rows=j.min[day];if(!rows||!rows.length)continue;const f=db[ci].min[day]||[],keep=f.length&&f.at(-1)[0]>rows.at(-1)[0]?[f.at(-1)]:[];if(f.length!==rows.length+keep.length){db[ci].min[day]=rows.concat(keep);changed=true}}
   if(changed){all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];if(!real(asset))paint()}}catch{}
 }
-// A page left open through the close moves on to the next trading day by itself (once today's record is stored), so tomorrow's levels are ready.
-let rolloverAt=0;
+// A page left open overnight moves on by itself when the date changes: the new morning shows the new day's empty chart with its levels.
+// Nothing changes at the close; until midnight the page keeps today's candles and today's levels.
+let followDay=istToday();
 async function rollover(){
- if(page!=='prep'||dragging()||!$('loader').hidden||when!==istToday()||!afterClose()||Date.now()-rolloverAt<240000)return;
- rolloverAt=Date.now();
+ const t=istToday();if(t===followDay||page!=='prep'||dragging()||!$('loader').hidden)return;
+ const was=followDay;followDay=t;
+ if(when!==was)return;   // the user is looking at another date: leave it alone
  try{
   await loadData();
-  if(dates[0]>when){when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];vp=null;render();toast('Today’s session is over. Showing '+dateStr(when)+' levels.')}
- }catch{}
+  when=dates[0];autoCandles();all=db.map((_,i)=>calc(i,ew(i)));cur=all[asset];vp=null;render();toast('New day. Showing '+dateStr(when)+'.')
+ }catch{followDay=was}
 }
 setInterval(rollover,60000);
 setInterval(pollMcx,30000);setTimeout(pollMcx,5000);
