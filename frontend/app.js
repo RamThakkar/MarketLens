@@ -411,13 +411,31 @@ function source(){
 function exportFile(name,content,type){
  let link=document.createElement('a');link.download=name;let u=URL.createObjectURL(new Blob([content],{type}));link.href=u;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(u),2000)
 }
+// Changing the timeframe keeps the view, as TradingView and Angel One do: the same zoom (pixels per bar) and, when the chart was
+// scrolled back, the same moment in time at the right edge. Only a view the user has changed is carried over; the price scale fits again.
+let anchor=null;
+const barKey=(b,end)=>b.date+' '+(b.time||(end?'99:99':'00:00'));
+function carryView(next){
+ if(!vp||!vpNow||!cur)return null;const old=cur.frames[tf],nf=cur.frames[next];if(!old||!old.length||!nf||!nf.length)return null;
+ const {bw,ro,N,R,left}=vpNow;if(N!==old.length)return null;
+ if(ro>=0)return {bw,live:true,Wr:R-left};
+ // the exact moment is remembered while the view is untouched, so 15m > 1D > 15m returns to the same time of day
+ const k=Math.max(0,Math.min(N-1,Math.round(N-1+ro))),key=anchor&&anchor.tf===tf&&anchor.bw===vp.bw&&anchor.ro===vp.ro?anchor.key:barKey(old[k],true);
+ return {bw,live:false,key,Wr:R-left}
+}
+function applyCarry(c){
+ const full=cur.frames[tf],N=full.length;if(!N)return;
+ if(c.live){const timed=candles&&show&&!!full[N-1].time&&hasData(asset);vp={bw:c.bw,ro:autoVp(full,c.Wr,timed,ew(asset)).ro,n:N};return}
+ let k=0;for(let i=0;i<N;i++){if(barKey(full[i],false)<=c.key)k=i;else break}
+ vp={bw:c.bw,ro:k-(N-1),n:N};anchor={tf,bw:vp.bw,ro:vp.ro,key:c.key}
+}
 function resetCount(){yScale=1;yShift=0;count=window.innerWidth<700?(tf==='15m'?25:22):({'1m':28,'5m':36,'15m':44,'1H':32,'1D':42,'1W':32}[tf]);vp=null;stopInertia()}
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button');if(!b)return;
  const p=b.dataset,act=p.do;
  if(p.page){page=p.page;zoom=false;focus='';render();window.scrollTo(0,0);return}
  if(p.asset!==undefined){asset=+p.asset;cur=all[asset];focus='';resetCount();let scroll=document.querySelector('.cards').scrollLeft;render();document.querySelector('.cards').scrollLeft=scroll;return}
- if(p.tf){tf=p.tf;resetCount();setChart();if(b.closest('.contexts'))$('chartcard').scrollIntoView({block:'nearest'});return}
+ if(p.tf){const keep=carryView(p.tf);tf=p.tf;resetCount();if(keep)applyCarry(keep);setChart();if(b.closest('.contexts'))$('chartcard').scrollIntoView({block:'nearest'});return}
  if(p.line){details(p.line);return}
  if(p.toggle){if(hidden.has(p.toggle)){hidden.delete(p.toggle);show=true}else hidden.add(p.toggle);focus='';closeDlg();render();return}
  if(p.review){reflect(p.review);return}
